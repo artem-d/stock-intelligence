@@ -1,14 +1,26 @@
 # Stock Analyzer
 
-One local web app with three dashboards.
-
-See the [build plan](specs/BUILD_PLAN.md) for upcoming features and chart references.
+One local web app with three dashboards. The current development plan is [specs/BUILD_PLAN.md](specs/BUILD_PLAN.md). Phase 1, the Fastify layout, chart intervals, and GitHub checks are complete. Phase 2 has not started.
 
 | Tab | What it shows | Data |
 | --- | --- | --- |
 | Stock Intelligence | U.S. stock and ETF search, multiple watchlists, interactive charts and studies at a 15-minute, 1-hour, 1-day, 1-week, or 1-month interval, 52-week statistics, and an optional next-session XGBoost forecast | 15-minute, hourly, daily, weekly, or monthly stock prices |
 | Rotation Graphs | Weekly relative strength and momentum for U.S. sector ETFs against SPY, or U.S.-listed country ETFs against URTH | Weekly ETF prices |
 | Sector Dashboard | Manufacturing industry rankings, a matrix, and a heat map | ISM data bundled through February 2026, plus optional TradingView previews |
+
+## Project layout
+
+The repository keeps one root npm manifest and lockfile.
+
+| Path | Role |
+| --- | --- |
+| `apps/web/` | React UI and Vite config |
+| `apps/api/` | Fastify API, configuration, provider adapters, SQLite store, and optional Python forecast |
+| `contracts/` | Shared Zod request and response schemas |
+| `verification/` | Phase 1, Phase 1.1, and production smoke checks |
+| `specs/BUILD_PLAN.md` | Current build plan and chart references |
+
+The browser talks to the versioned API under `/api/v1`. That includes market mode, watchlists, instrument search, stock history and forecast, earnings, rotation data, and the [OpenAPI document](http://127.0.0.1:3000/api/v1/openapi.json). Unknown API routes return a JSON 404.
 
 ## Run locally
 
@@ -24,15 +36,15 @@ The forecast uses `xgboost-cpu` on 64-bit Intel/AMD and ARM Linux and Windows, w
 
 Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Use the navigation bar to switch dashboards. Choose **Sample data** in the data source selector for synthetic price histories that work offline. The app labels sample prices in both market dashboards. Sector rankings always use the bundled snapshot, and TradingView chart previews require an internet connection.
 
-To run the production build locally, use `npm run build` followed by `npm start`. Development keeps the same browser URL and proxies `/api` to the local Fastify listener. Production serves the UI and API from one loopback listener. Set `PORT` in `.env` to change the browser-facing port.
+Development keeps that browser URL. Vite proxies `/api` to a loopback Fastify listener. To run the production build locally, use `npm run build` followed by `npm start`. Production serves the UI and `/api/v1` from one Fastify loopback listener. Set `PORT` in `.env` to change the browser-facing port.
+
+GitHub runs **Stock Intelligence checks** on pull requests and pushes to `main`: typecheck, Phase 1 and Phase 1.1 verification, the production build, and a production smoke test.
 
 ## Watchlists and local data
 
-On the Stock Intelligence tab, search by ticker or company name. Open a result to view its chart or use its plus button to add it to a list. Use **New list** to create additional watchlists. Choose **15 min**, **1 hour**, **1 day**, **1 week**, or **1 month** for the price interval on the price chart. Intraday bars keep timestamps, and 15-minute history covers about one month. The chart supports candles and line views, range presets, pan past the latest bar, zoom, and SMA, EMA, Bollinger Bands, RSI, and MACD.
+On the Stock Intelligence tab, search by ticker or company name. Open a result to view its chart or use its plus button to add it to a list. Use **New list** to create additional watchlists. Choose **15 min**, **1 hour**, **1 day**, **1 week**, or **1 month** for the price interval on the price chart. Intraday bars keep timestamps, and 15-minute history covers about one month. The chart supports candles and line views, range presets, pan past the latest bar, zoom, a dashed crosshair, volume-profile levels, and SMA, EMA, Bollinger Bands, RSI, and MACD.
 
 The app stores watchlists, saved symbols, selections, and fetched prices in `.stock-analyzer/workspace.sqlite`. The directory is ignored by Git. Set `STOCK_DATABASE_PATH` in `.env` to use a different file in a private directory. To back up or restore the database, stop the app and copy the containing directory, including any SQLite sidecar files.
-
-The stock API has an [OpenAPI document](http://127.0.0.1:3000/api/v1/openapi.json). Use the port configured for your app.
 
 ## Market data and accounts
 
