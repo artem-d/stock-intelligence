@@ -3,7 +3,7 @@ import express, { type ErrorRequestHandler, type Request, type Router } from 'ex
 import { z } from 'zod';
 import { marketMode } from '../market-mode';
 import {
-  changeSchema, forecastSchema, instrumentSchema, searchQuery, stockQuery,
+  changeSchema, earningsSchema, forecastSchema, instrumentSchema, searchQuery, stockQuery,
   stockSchema, symbolParams, workspaceSchema,
 } from '../shared/stock-contracts';
 import { type StockStore } from './stock-store';
@@ -49,6 +49,14 @@ function apiDocument() {
       },
     });
   }
+  registry.registerPath({ method: 'get', path: '/stocks/{symbol}/earnings', request: { params: symbolParams, query: stockQuery },
+    responses: {
+      200: { description: 'Historical earnings release dates and reported EPS when available', content: json(earningsSchema) },
+      400: { description: 'Invalid symbol or query', content: json(errorSchema) },
+      404: { description: 'Unknown instrument', content: json(errorSchema) },
+      502: { description: 'Earnings provider unavailable', content: json(errorSchema) },
+    },
+  });
   return new OpenApiGeneratorV31(registry.definitions).generateDocument({
     openapi: '3.1.0', info: { title: 'Stock Analyzer', version: '1.0.0' }, servers: [{ url: '/api/v1' }],
   });
@@ -96,6 +104,20 @@ export function stockApi(store: StockStore, data: StockDataService): Router {
     res.json(await data.search(query.data.q, marketMode(query.data.mode)));
   });
 
+  api.get('/stocks/:symbol/earnings', async (req, res) => {
+    const params = symbolParams.safeParse(req.params);
+    const query = stockQuery.safeParse(req.query);
+    if (!params.success || !query.success) return res.status(400).json({ error: 'Invalid symbol or data source.' });
+    const mode = marketMode(query.data.mode);
+    try {
+      const listing = await data.resolve(params.data.symbol, mode);
+      if (!listing) return res.status(404).json({ error: 'Unknown U.S. stock or ETF.' });
+      return res.json(await data.earnings(listing, mode));
+    } catch {
+      return res.status(502).json({ error: 'Earnings history is temporarily unavailable.' });
+    }
+  });
+
   for (const forecast of [false, true]) {
     api.get('/stocks/:symbol' + (forecast ? '/forecast' : ''), async (req, res) => {
       const params = symbolParams.safeParse(req.params);
@@ -124,7 +146,7 @@ export function stockApi(store: StockStore, data: StockDataService): Router {
           return res.json({ ...await runForecast(stockIndicators(recent)), ...source });
         } catch (error) {
           if (error instanceof ForecastBusyError) return res.status(429).json({ error: error.message });
-          return res.status(503).json({ error: 'Forecast unavailable. Run uv sync --python 3.12 to install the model dependencies.' });
+          return res.status(503).json({ error: 'Forecast unavailable. Run uv sync --locked to install the model dependencies.' });
         }
       }
       res.json({

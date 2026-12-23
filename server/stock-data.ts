@@ -1,6 +1,6 @@
 import type { LiveProvider, MarketMode, PriceSource } from '../market-mode';
-import { symbolSchema, type Instrument } from '../shared/stock-contracts';
-import { providerBars, sampleBars, sourceName, usMarketMic, yahoo, type Bar } from './market';
+import { symbolSchema, type Earnings, type Instrument } from '../shared/stock-contracts';
+import { providerBars, sampleBars, sourceName, stockPriceFreshness, usMarketMic, yahoo, type Bar } from './market';
 import { StockStore, type Listing } from './stock-store';
 
 const freshness = 15 * 60_000;
@@ -9,6 +9,7 @@ const publicListing = ({ symbol, name, kind }: Listing): Instrument => ({ symbol
 export class StockDataService {
   private searches = new Map<string, { expires: number; listings: Promise<Listing[]> }>();
   private pendingPrices = new Map<string, Promise<PriceSource & { bars: Bar[]; stale?: true }>>();
+  private earningsCache = new Map<string, { expires: number; result: Promise<Earnings> }>();
 
   constructor(private store: StockStore, private hasTwelveData: boolean) {}
 
@@ -71,6 +72,43 @@ export class StockDataService {
     return work;
   }
 
+  earnings(listing: Listing, mode: MarketMode): Promise<Earnings> {
+    if (mode === 'sample') {
+      const bars = listing.kind === 'stock' ? sampleBars(listing.symbol, '1day', true) : [];
+      return Promise.resolve({
+        source: 'Sample data',
+        events: bars.filter((_, i) => (bars.length - i) % 63 === 20).map(({ date }, i) => ({
+          date, eps: Number((0.69 + i * 0.17).toFixed(2)), currency: 'USD',
+        })),
+      });
+    }
+    if (listing.kind === 'etf') return Promise.resolve({ source: 'Yahoo Finance', events: [] });
+    const cached = this.earningsCache.get(listing.yahoo);
+    if (cached && cached.expires > Date.now()) return cached.result;
+    if (this.earningsCache.size >= 100) this.earningsCache.delete(this.earningsCache.keys().next().value!);
+    const result: Promise<Earnings> = yahoo.quoteSummary(listing.yahoo, { modules: ['earnings'] }, {
+      fetchOptions: { signal: AbortSignal.timeout(8_000) },
+    }).then(({ earnings }) => {
+      const events = new Map<string, Earnings['events'][number]>();
+      const currency = earnings?.financialCurrency;
+      for (const quarter of earnings?.earningsChart?.quarterly ?? []) {
+        const reported = quarter.reportedDate;
+        if (!(reported instanceof Date) || !Number.isFinite(reported.getTime()) || reported.getTime() > Date.now()) continue;
+        // This is the release date, not the fiscal quarter end or an estimated date.
+        const date = reported.toISOString().slice(0, 10);
+        const eps = typeof quarter.actual === 'number' && Number.isFinite(quarter.actual) ? quarter.actual : null;
+        if (!events.has(date) || eps !== null) {
+          events.set(date, { date, eps, currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : undefined });
+        }
+      }
+      return { source: 'Yahoo Finance', events: [...events.values()].sort((a, b) => a.date.localeCompare(b.date)) };
+    });
+    const entry = { expires: Date.now() + 6 * 60 * 60_000, result };
+    this.earningsCache.set(listing.yahoo, entry);
+    void result.catch(() => { entry.expires = Date.now() + 2 * 60_000; });
+    return result;
+  }
+
   private async loadPrices(listing: Listing, mode: MarketMode): Promise<PriceSource & { bars: Bar[]; stale?: true }> {
     const primary = mode === 'yahoo' ? 'Yahoo Finance' : sourceName();
     const backup: LiveProvider = primary === 'Yahoo Finance' ? 'Twelve Data' : 'Yahoo Finance';
@@ -80,7 +118,7 @@ export class StockDataService {
 
     for (const source of providers) {
       const saved = this.store.cachedBars(listing.symbol, source);
-      if (saved?.bars.length && Date.now() - saved.fetchedAt < freshness) {
+      if (saved?.bars.length && Date.now() - saved.fetchedAt < stockPriceFreshness) {
         return { ...sourceFields(source), bars: saved.bars };
       }
       let bars;

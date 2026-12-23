@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChartLine, RefreshCw } from 'lucide-react';
 import type { MarketMode } from '../../market-mode';
-import type { Forecast, StockData, Workspace, WorkspaceChange } from '../../shared/stock-contracts';
+import type { Earnings, Forecast, StockData, Workspace, WorkspaceChange } from '../../shared/stock-contracts';
 import PriceChart from './PriceChart';
 import Watchlists from './Watchlists';
 import { stockRequest, withMode } from './stock-client';
@@ -47,6 +47,17 @@ function ForecastPanel({ symbol, mode }: { symbol: string; mode: MarketMode }) {
 }
 
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const changeFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', signDisplay: 'exceptZero' });
+const percent = new Intl.NumberFormat('en-US', { style: 'percent', signDisplay: 'exceptZero', maximumFractionDigits: 2 });
+const refreshInterval = 30_000;
+
+function sameBars(previous: StockData['bars'], next: StockData['bars']) {
+  return previous.length === next.length && previous.every((bar, index) => {
+    const other = next[index];
+    return bar.date === other.date && bar.open === other.open && bar.close === other.close
+      && bar.high === other.high && bar.low === other.low && bar.volume === other.volume;
+  });
+}
 
 export default function Stocks({ mode, error: connectionError }: { mode: MarketMode; error: string }) {
   const [workspace, setWorkspace] = useState<Workspace>();
@@ -55,9 +66,12 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
   const workspaceRevision = useRef(0);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState<{ key: string; stock?: StockData; error?: string }>();
+  const [earnings, setEarnings] = useState<{ key: string; history?: Earnings; error?: string }>();
   const [refresh, setRefresh] = useState(0);
+  const reloadPrices = useRef<() => void>(null);
   const symbol = workspace?.selected?.symbol;
-  const key = `${symbol}:${mode}:${refresh}`;
+  const kind = workspace?.selected?.kind;
+  const key = `${symbol}:${mode}`;
   const result = loaded?.key === key ? loaded : undefined;
   const stock = result?.stock;
 
@@ -73,11 +87,56 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
   useEffect(() => {
     if (!symbol) return;
     const controller = new AbortController();
-    stockRequest<StockData>(withMode('/stocks/' + encodeURIComponent(symbol), mode), { signal: controller.signal })
-      .then(stock => { if (!controller.signal.aborted) setLoaded({ key, stock }); })
-      .catch(error => { if (!controller.signal.aborted) setLoaded({ key, error: error.message }); });
-    return () => controller.abort();
+    let pending = false;
+    let lastCheck = 0;
+    async function load() {
+      if (pending) return;
+      pending = true;
+      lastCheck = Date.now();
+      try {
+        const next = await stockRequest<StockData>(withMode('/stocks/' + encodeURIComponent(symbol!), mode), {
+          signal: controller.signal, cache: 'no-cache',
+        });
+        if (!controller.signal.aborted) {
+          setLoaded(current => {
+            const prior = current?.key === key ? current.stock : undefined;
+            return { key, stock: prior && sameBars(prior.bars, next.bars) ? { ...next, bars: prior.bars } : next };
+          });
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setLoaded(current => ({ key, stock: current?.key === key ? current.stock : undefined, error: (error as Error).message }));
+        }
+      } finally {
+        pending = false;
+      }
+    }
+    const poll = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    const resume = () => {
+      if (Date.now() - lastCheck >= refreshInterval) poll();
+    };
+    const timer = window.setInterval(poll, refreshInterval);
+    document.addEventListener('visibilitychange', resume);
+    reloadPrices.current = load;
+    poll();
+    return () => {
+      controller.abort();
+      reloadPrices.current = null;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', resume);
+    };
   }, [key, mode, symbol]);
+
+  useEffect(() => {
+    if (!symbol || kind !== 'stock') return;
+    const controller = new AbortController();
+    stockRequest<Earnings>(withMode('/stocks/' + encodeURIComponent(symbol) + '/earnings', mode), { signal: controller.signal })
+      .then(history => { if (!controller.signal.aborted) setEarnings({ key, history }); })
+      .catch(error => { if (!controller.signal.aborted) setEarnings({ key, error: error.message }); });
+    return () => controller.abort();
+  }, [key, kind, mode, symbol]);
 
   async function change(action: WorkspaceChange) {
     if (saving.current) return false;
@@ -101,29 +160,37 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
   }
 
   const last = stock?.bars.at(-1);
+  const previous = stock?.bars.at(-2);
+  const priceChange = last && previous ? last.close - previous.close : undefined;
+  const earningsResult = earnings?.key === key ? earnings : undefined;
   return (
-    <main className="mx-auto min-h-screen max-w-[1600px] px-4 pb-12 sm:px-6">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[#25302b] py-6 sm:py-8">
-        <div>
-          <p className="mb-2 text-xs font-medium text-[#83ddb6]">U.S. equities · USD</p>
-          <h1 className="text-3xl font-semibold text-[#e9f4ee]">Stock Intelligence</h1>
+    <main className="min-h-screen w-full px-4 pb-12 sm:px-6">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#25302b] py-2.5">
+        <h1 className="text-lg font-semibold text-[#e9f4ee]">Stock Intelligence</h1>
+        <div className="flex items-center gap-2">
+          {symbol && <span className="text-xs text-[#a2b4aa]" title="Checks the selected stock every 30 seconds while this tab is visible. Provider prices are cached for one minute.">Auto-check · 30s</span>}
+          <button type="button" onClick={() => { setWorkspaceError(''); setRefresh(count => count + 1); reloadPrices.current?.(); }} disabled={busy}
+            className="flex items-center gap-1.5 rounded-md border border-[#36483f] px-2 py-1 text-xs text-[#c6d6ce] hover:bg-[#24362f]">
+            <RefreshCw size={12} aria-hidden="true" /> Reload
+          </button>
         </div>
-        <button type="button" onClick={() => { setWorkspaceError(''); setRefresh(count => count + 1); }} disabled={busy}
-          className="flex items-center gap-2 rounded-md border border-[#36483f] px-3 py-2 text-xs text-[#c6d6ce] hover:bg-[#24362f]">
-          <RefreshCw size={14} aria-hidden="true" /> Reload
-        </button>
       </header>
       {(workspaceError || connectionError) && <p role="alert" className="mt-4 text-sm text-amber-300">{workspaceError || connectionError}</p>}
       {workspace ? (
-        <div className="grid gap-4 pt-5 md:grid-cols-[16rem_minmax(0,1fr)]">
+        <div className="grid gap-3 pt-3 md:grid-cols-[15rem_minmax(0,1fr)]">
           <Watchlists workspace={workspace} mode={mode} busy={busy} change={change} />
           <section className="min-w-0">
-            <div className="mb-4 flex items-end justify-between gap-2">
-              <div>
-                <h2 className="text-xl font-semibold">{workspace.selected?.name ?? 'Choose a stock or ETF'}</h2>
+            <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <div className="flex flex-wrap items-baseline gap-x-2">
+                <h2 className="text-base font-semibold">{workspace.selected?.name ?? 'Choose a stock or ETF'}</h2>
                 <p className="text-xs text-[#a2b4aa]">{symbol}{stock && ' · ' + stock.source}{last && ' · ' + last.date}</p>
               </div>
-              {last && <p className="font-mono text-xl text-[#a4f0cd]">{money.format(last.close)}</p>}
+              {last && <p className="flex items-baseline gap-2 font-mono text-sm font-semibold text-[#dbe9e5]">
+                {money.format(last.close)}
+                {priceChange !== undefined && previous && <span className={priceChange >= 0 ? 'text-[#83ddb6]' : 'text-[#f38e85]'}>
+                  {changeFormat.format(priceChange)} ({percent.format(priceChange / previous.close)})
+                </span>}
+              </p>}
             </div>
             {stock?.fallbackFrom && (
               <p role="status" className="mb-3 text-sm text-amber-300">
@@ -131,24 +198,26 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
               </p>
             )}
             {stock?.stale && <p role="status" className="mb-3 text-sm text-amber-300">Showing saved prices through {last?.date}. Live refresh failed.</p>}
+            {stock && result?.error && <p role="status" className="mb-2 text-xs text-amber-300">Price refresh failed. Showing the last loaded chart.</p>}
             {stock ? (
               <>
-                <div className="grid grid-cols-2 gap-2 xl:grid-cols-4">
+                <dl className="mb-2 flex flex-wrap gap-x-5 gap-y-1 rounded-md border border-[#25302b] bg-[#111714] px-3 py-1.5 text-xs">
                   {[
                     ['52-week high', stock.high], ['52-week low', stock.low],
                     ['Average close', stock.average], ['14-day ATR', stock.atr14],
                   ].map(([label, value]) => (
-                    <div key={label} className="rounded-xl border border-[#25302b] bg-[#111714] p-3">
-                      <p className="text-xs text-[#a2b4aa]">{label}</p>
-                      <p className="font-semibold text-[#e9f4ee]">{money.format(Number(value))}</p>
+                    <div key={label} className="flex items-baseline gap-1.5">
+                      <dt className="text-[#a2b4aa]">{label}</dt>
+                      <dd className="font-mono font-semibold text-[#e9f4ee]">{money.format(Number(value))}</dd>
                     </div>
                   ))}
-                </div>
-                <div className="mt-4 rounded-xl border border-[#25302b] bg-[#111714] p-3 sm:p-5">
-                  <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
-                    <ChartLine size={16} className="text-[#83ddb6]" aria-hidden="true" /> Daily prices
+                </dl>
+                <div className="rounded-lg border border-[#2b363a] bg-[#121a1d] p-2 sm:p-3">
+                  <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                    <ChartLine size={16} className="text-[#83ddb6]" aria-hidden="true" /> Price chart
                   </h3>
-                  <PriceChart key={symbol} bars={stock.bars} />
+                  <PriceChart key={key} bars={stock.bars} earnings={earningsResult?.history}
+                    earningsError={earningsResult?.error} showEarnings={kind === 'stock'} />
                 </div>
                 <ForecastPanel key={`${symbol}:${mode}`} symbol={symbol!} mode={mode} />
               </>

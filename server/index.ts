@@ -64,7 +64,7 @@ app.get('/api/stocks/:symbol/forecast', async (req, res) => {
     res.json({ ...await runForecast(stockIndicators(bars)), ...priceSource });
   } catch (error) {
     if (error instanceof ForecastBusyError) return res.status(429).json({ error: error.message });
-    res.status(503).json({ error: 'Forecast unavailable. Run uv sync --python 3.12 to install the model dependencies.' });
+    res.status(503).json({ error: 'Forecast unavailable. Run uv sync --locked to install the model dependencies.' });
   }
 });
 

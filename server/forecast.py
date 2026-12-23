@@ -7,7 +7,7 @@ try:
     from xgboost import XGBClassifier
 except (ImportError, OSError) as error:
     print(error, file=sys.stderr)
-    print(json.dumps({"error": "Forecast dependencies unavailable. Run uv sync --python 3.12."}))
+    print(json.dumps({"error": "Forecast dependencies unavailable. Run uv sync --locked."}))
     sys.exit(0)
 
 rows = json.load(sys.stdin)

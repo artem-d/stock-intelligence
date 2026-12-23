@@ -4,6 +4,9 @@ import type { LiveProvider, MarketMode, PriceSource } from '../market-mode';
 export type Interval = '1day' | '1week';
 export type Bar = { date: string; open: number; high: number; low: number; close: number; volume: number | null };
 
+export const stockHistoryLimit = 500;
+export const stockPriceFreshness = 60_000;
+
 export const WATCHLIST = [
   'AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL', 'META', 'TSLA', 'JPM', 'V', 'LLY', 'XOM', 'COST',
 ];
@@ -47,7 +50,7 @@ export function sampleBars(symbol: string, interval: Interval, extended = false)
   const seed = [...symbol].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0, 0);
   const date = new Date(Date.UTC(2026, 1, 27));
   const result: Bar[] = [];
-  const count = interval === '1day' ? (extended ? 400 : 252) : 104;
+  const count = interval === '1day' ? (extended ? stockHistoryLimit : 252) : 104;
   while (result.length < count) {
     const index = count - result.length;
     const base = (symbol.endsWith('.NS') ? 400 : 90) + seed % 140;
@@ -56,7 +59,8 @@ export function sampleBars(symbol: string, interval: Interval, extended = false)
     const open = close * (1 + 0.009 * Math.sin(index * 0.8 + seed));
     result.push({
       date: date.toISOString().slice(0, 10), open, close,
-      high: Math.max(open, close) * 1.012, low: Math.min(open, close) * 0.989, volume: null,
+      high: Math.max(open, close) * 1.012, low: Math.min(open, close) * 0.989,
+      volume: extended ? Math.round(700_000 + (seed % 200) * 10_000 + 950_000 * Math.sin(index * 0.67) ** 2) : null,
     });
     if (interval === '1week') {
       date.setUTCDate(date.getUTCDate() - 7);
@@ -82,7 +86,8 @@ async function takeTwelveDataCredit() {
 }
 
 async function twelveDataBars(symbol: string, interval: Interval, key: string, extended: boolean, mic?: string): Promise<Bar[]> {
-  const params = new URLSearchParams({ symbol, interval, outputsize: interval === '1day' ? (extended ? '400' : '252') : '104' });
+  const count = interval === '1day' ? (extended ? stockHistoryLimit : 252) : 104;
+  const params = new URLSearchParams({ symbol, interval, outputsize: String(count) });
   if (symbol.endsWith('.NS')) {
     params.set('symbol', symbol.slice(0, -3));
     params.set('mic_code', 'XNSE');
@@ -127,7 +132,7 @@ async function yahooBars(symbol: string, interval: Interval, extended: boolean, 
       timeZone: result.meta.exchangeTimezoneName, year: 'numeric', month: '2-digit', day: '2-digit',
     }).format(date);
     return [{ date: exchangeDate, open, high, low, close, volume: normalizeVolume(volume) }];
-  }).slice(extended ? -400 : 0);
+  }).slice(extended ? -stockHistoryLimit : 0);
 }
 
 export function providerBars(source: LiveProvider, symbol: string, interval: Interval, extended = false, mic?: string): Promise<Bar[]> {
@@ -150,7 +155,7 @@ export function providerBars(source: LiveProvider, symbol: string, interval: Int
       console.warn(source, symbol, error instanceof Error ? error.name : 'Request failed');
       throw new Error(source + ' could not load ' + symbol + '.', { cause: error });
     });
-  cache.set(cacheKey, { expires: Date.now() + 15 * minute, result });
+  cache.set(cacheKey, { expires: Date.now() + (extended ? stockPriceFreshness : 15 * minute), result });
   return result;
 }
 

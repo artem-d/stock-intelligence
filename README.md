@@ -2,6 +2,8 @@
 
 One local web app with three dashboards.
 
+See the [build plan](specs/BUILD_PLAN.md) for upcoming features and chart references.
+
 | Tab | What it shows | Data |
 | --- | --- | --- |
 | Stock Intelligence | U.S. stock and ETF search, multiple watchlists, interactive daily charts and studies, 52-week statistics, and an optional next-session XGBoost forecast | Daily stock prices |
@@ -10,13 +12,15 @@ One local web app with three dashboards.
 
 ## Run locally
 
-Use Node.js 22.13+ and npm. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) if you want the Python forecast.
+Use Node.js 26.15.1 LTS, pinned in `.node-version`. The npm lockfile is maintained with npm 12.2.3. For the optional forecast, install [uv](https://docs.astral.sh/uv/getting-started/installation/). It can install the Python 3.15.3 interpreter pinned in `.python-version`.
 
 ```bash
 npm ci
-uv sync --python 3.12  # Optional, for the XGBoost forecast
+uv sync --locked  # Optional, for the XGBoost forecast
 npm run dev
 ```
+
+The forecast uses `xgboost-cpu` on 64-bit Intel/AMD and ARM Linux and Windows, with the standard XGBoost package on other platforms.
 
 Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Use the navigation bar to switch dashboards. Choose **Sample data** in the data source selector for synthetic price histories that work offline. The app labels sample prices in both market dashboards. Sector rankings always use the bundled snapshot, and TradingView chart previews require an internet connection.
 

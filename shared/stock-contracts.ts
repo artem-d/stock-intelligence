@@ -38,9 +38,16 @@ export const stockSchema = priceSourceSchema.extend({
 export const forecastSchema = priceSourceSchema.extend({
   trend: z.string().optional(), asOf: z.string().optional(), error: z.string().optional(),
 });
+const earningsEventSchema = z.object({
+  date: z.iso.date(), eps: z.number().nullable(), currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+});
+export const earningsSchema = z.object({
+  source: z.enum(['Yahoo Finance', 'Sample data']), events: z.array(earningsEventSchema),
+});
 
 export type Instrument = z.infer<typeof instrumentSchema>;
 export type Workspace = z.infer<typeof workspaceSchema>;
 export type WorkspaceChange = z.infer<typeof changeSchema>;
 export type StockData = z.infer<typeof stockSchema>;
 export type Forecast = z.infer<typeof forecastSchema>;
+export type Earnings = z.infer<typeof earningsSchema>;

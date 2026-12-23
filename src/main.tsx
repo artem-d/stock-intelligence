@@ -52,7 +52,7 @@ function App() {
   return (
     <>
       <div className="border-b border-[#2b3732] bg-[#101715]">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-8 gap-y-3 px-4 py-3 sm:px-6">
+        <div className={`flex flex-wrap items-center gap-x-8 gap-y-3 px-4 py-3 sm:px-6 ${page === 'stocks' ? 'w-full' : 'mx-auto max-w-[1600px]'}`}>
           <a href="#stocks" className="flex items-center gap-2.5 font-semibold text-[#e9f4ee]">
             <Activity size={19} className="text-[#83ddb6]" aria-hidden="true" />
             Stock Analyzer
@@ -78,7 +78,7 @@ function App() {
       </div>
       {mode === 'sample' && page !== 'sectors' && (
         <p role="status" className="border-b border-amber-200/20 bg-[#251e12] px-4 py-2 text-center text-xs text-amber-200">
-          Sample mode · Synthetic prices for exploring the dashboard
+          Sample mode · Synthetic market data for exploring the dashboard
         </p>
       )}
       <Suspense fallback={<p role="status" className="p-6 text-sm text-[#a2b4aa]">Loading dashboard…</p>}>

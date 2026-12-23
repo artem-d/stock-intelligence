@@ -7,7 +7,7 @@ import test from 'node:test';
 import { configureMarket, yahoo, type Bar } from '../server/market';
 import { StockDataService } from '../server/stock-data';
 import { StockStore, type Listing } from '../server/stock-store';
-import { priceStudies } from '../src/stocks/studies';
+import { priceStudies, rangeVwap, supportResistance, volumeByPrice } from '../src/stocks/studies';
 
 function fixture(symbol: string, kind: Listing['kind'] = 'stock'): Listing {
   return { symbol, name: symbol, kind, yahoo: symbol.replace('.', '-'), twelve: symbol, mic: 'XNGS' };
@@ -136,13 +136,36 @@ test('Twelve Data uses the listing MIC and rejects a mismatched response', async
 });
 
 test('indicators emit real warmup gaps and stable values for a flat price series', () => {
-  const bars = Array.from({ length: 50 }, (_, i) => ({ ...bar, date: String(i), close: 10 }));
+  const bars = Array.from({ length: 210 }, (_, i) => ({ ...bar, date: String(i), close: 10 }));
   const study = priceStudies(bars);
-  assert.deepEqual(study.sma[0], { time: '19', value: 10 });
-  assert.deepEqual(study.ema[0], { time: '19', value: 10 });
+  assert.deepEqual(study.sma[0], { time: '49', value: 10 });
+  assert.deepEqual(study.ema[0], { time: '199', value: 10 });
   assert.deepEqual(study.upper[0], { time: '19', value: 10 });
   assert.deepEqual(study.lower[0], { time: '19', value: 10 });
   assert.deepEqual(study.rsi[0], { time: '14', value: 50 });
   assert.deepEqual(study.histogram[0], { time: '33', value: 0 });
   assert.deepEqual(priceStudies(bars.slice(0, 5)).ema, []);
+});
+
+test('volume studies use the supplied daily window and skip missing volume', () => {
+  const bars = [
+    { ...bar, date: '2026-06-15', high: 14, low: 8, close: 11, volume: 200 },
+    { ...bar, date: '2026-06-16', high: 14, low: 14, close: 14, volume: 100 },
+    { ...bar, date: '2026-06-17', high: 25, volume: null },
+  ];
+  assert.deepEqual(rangeVwap(bars), [
+    { time: '2026-06-15', value: 11 }, { time: '2026-06-16', value: 12 }, { time: '2026-06-17' },
+  ]);
+  assert.deepEqual(volumeByPrice(bars, 2), [
+    { low: 8, high: 11, volume: 100 }, { low: 11, high: 14, volume: 200 },
+  ]);
+  assert.deepEqual(rangeVwap(bars.slice(1))[0], { time: '2026-06-16', value: 14 });
+});
+
+test('support and resistance use confirmed swings surrounding the latest close', () => {
+  const lows = [10, 9, 7, 8, 9.3, 10, 9, 9.5, 9.1, 10];
+  const highs = [13, 14, 15, 13.5, 13, 14, 13, 13, 12, 11];
+  const bars = lows.map((low, i) => ({ ...bar, low, high: highs[i], close: 10.5 }));
+  assert.deepEqual(supportResistance(bars), { support: 9, resistance: 14 });
+  assert.deepEqual(supportResistance(bars.slice(-4)), { support: undefined, resistance: undefined });
 });

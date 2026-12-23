@@ -3,7 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Instrument, Workspace, WorkspaceChange } from '../shared/stock-contracts';
 import type { LiveProvider } from '../market-mode';
-import type { Bar } from './market';
+import { stockHistoryLimit, type Bar } from './market';
 
 export type Listing = Instrument & { yahoo: string; twelve: string; mic: string };
 
@@ -190,8 +190,8 @@ export class StockStore {
     if (!row) return undefined;
     const bars = (this.db.prepare(`
       SELECT date, open, high, low, close, volume FROM price_bars
-      WHERE symbol = ? AND provider = ? ORDER BY date DESC LIMIT 400
-    `).all(symbol, provider) as Bar[]).reverse();
+      WHERE symbol = ? AND provider = ? ORDER BY date DESC LIMIT ?
+    `).all(symbol, provider, stockHistoryLimit) as Bar[]).reverse();
     return { fetchedAt: Number(row.fetched_at), bars };
   }
 
