@@ -12,8 +12,7 @@
     "typecheck": "tsc -p contracts/tsconfig.json && tsc -p apps/api/tsconfig.json && tsc -p apps/web/tsconfig.json && tsc -p verification/tsconfig.json",
     "build": "npm run typecheck && vite build --config apps/web/vite.config.ts && esbuild apps/api/index.ts --bundle --platform=node --format=esm --packages=external --outfile=apps/api/dist/index.js",
     "start": "node apps/api/dist/index.js --production",
-    "verify:phase1": "node --import tsx verification/phase1.test.ts",
-    "verify:phase1.1": "node --import tsx verification/phase1.1.test.ts",
+    "verify": "node --import tsx verification/phase1.test.ts && node --import tsx verification/phase1.1.test.ts",
     "verify:production": "node --import tsx verification/production-smoke.test.ts"
   },
   "dependencies": {
