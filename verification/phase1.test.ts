@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { configureMarket, sampleBars, yahoo, type Bar } from '../server/market';
-import { StockDataService } from '../server/stock-data';
-import { StockStore, type Listing } from '../server/stock-store';
-import { priceStudies, rangeVwap, supportResistance, volumeByPrice, volumeProfileLevels } from '../src/stocks/studies';
+import { sampleBars, yahoo, type Bar } from '../apps/api/market';
+import { StockDataService } from '../apps/api/stock-data';
+import { StockStore, type Listing } from '../apps/api/stock-store';
+import { priceStudies, rangeVwap, supportResistance, volumeByPrice, volumeProfileLevels } from '../apps/web/src/stocks/studies';
 
 function fixture(symbol: string, kind: Listing['kind'] = 'stock'): Listing {
   return { symbol, name: symbol, kind, yahoo: symbol.replace('.', '-'), twelve: symbol, mic: 'XNGS' };
@@ -72,11 +72,10 @@ test('daily prices upsert, survive restart, and remain separate by provider and 
     assert.deepEqual(store.cachedBars('UNIT', 'Twelve Data')?.bars.map(item => item.close), [12]);
     assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance')?.bars.map(item => item.close), [10.5]);
 
-    configureMarket({ credits: 8, twelveDataKey: 'fixture' });
     context.mock.method(globalThis, 'fetch', () => { throw new Error('Provider offline'); });
     const yahooRequest = context.mock.method(yahoo, 'chart', () => { throw new Error('Provider offline'); });
     const yahooSearch = context.mock.method(yahoo, 'search', () => { throw new Error('Provider offline'); });
-    const data = new StockDataService(store, true);
+    const data = new StockDataService(store, { credits: 8, twelveDataKey: 'fixture' });
     assert.equal((await data.prices(instrument, 'sample')).source, 'Sample data');
     assert.deepEqual((await data.search('UNIT', 'sample')).instruments.map(item => item.symbol), ['UNIT']);
     assert.equal(yahooRequest.mock.callCount(), 0);
@@ -102,19 +101,16 @@ test('daily prices upsert, survive restart, and remain separate by provider and 
 
     const withoutKey = fixture('FORMER');
     store.saveBars(withoutKey, 'Twelve Data', [bar]);
-    configureMarket({ credits: 8 });
-    const saved = await new StockDataService(store, false).prices(withoutKey, 'market');
+    const saved = await new StockDataService(store, { credits: 8 }).prices(withoutKey, 'market');
     assert.equal(saved.source, 'Twelve Data');
     assert.equal(saved.stale, true);
   } finally {
     store.close();
     temp.remove();
-    configureMarket({ credits: 8 });
   }
 });
 
 test('Twelve Data uses the listing MIC and rejects a mismatched response', async context => {
-  configureMarket({ credits: 8, twelveDataKey: 'fixture' });
   const fetch = context.mock.method(globalThis, 'fetch', (url: string) => {
     assert.equal(new URL(url).searchParams.get('mic_code'), 'XNGS');
     return Promise.resolve(new Response(JSON.stringify({
@@ -125,17 +121,16 @@ test('Twelve Data uses the listing MIC and rejects a mismatched response', async
   const store = new StockStore(':memory:', []);
   try {
     const yahooRequest = context.mock.method(yahoo, 'chart', () => { throw new Error('Provider offline'); });
-    await assert.rejects(new StockDataService(store, true).prices(fixture('VENUE'), 'market'), /could not load VENUE/);
+    await assert.rejects(new StockDataService(store, { credits: 8, twelveDataKey: 'fixture' }).prices(fixture('VENUE'), 'market'), /could not load VENUE/);
     assert.equal(fetch.mock.callCount(), 1);
     assert.equal(yahooRequest.mock.callCount(), 1);
     assert.equal(store.cachedBars('VENUE', 'Twelve Data'), undefined);
   } finally {
     store.close();
-    configureMarket({ credits: 8 });
   }
 });
 
-test('weekly and monthly bars stay separate from daily bars and survive a v1 database', () => {
+test('weekly and monthly bars stay separate from daily bars and survive an earlier database schema', () => {
   const temp = temporaryStore();
   const instrument = fixture('UNIT');
   const weekly: Bar = { ...bar, date: '2026-06-12', close: 20 };

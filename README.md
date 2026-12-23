@@ -24,7 +24,7 @@ The forecast uses `xgboost-cpu` on 64-bit Intel/AMD and ARM Linux and Windows, w
 
 Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Use the navigation bar to switch dashboards. Choose **Sample data** in the data source selector for synthetic price histories that work offline. The app labels sample prices in both market dashboards. Sector rankings always use the bundled snapshot, and TradingView chart previews require an internet connection.
 
-To run the production build locally, use `npm run build` followed by `npm start`. Both modes serve the UI and API on the same localhost port. Set `PORT` in `.env` to change it.
+To run the production build locally, use `npm run build` followed by `npm start`. Development keeps the same browser URL and proxies `/api` to the local Fastify listener. Production serves the UI and API from one loopback listener. Set `PORT` in `.env` to change the browser-facing port.
 
 ## Watchlists and local data
 
@@ -32,7 +32,7 @@ On the Stock Intelligence tab, search by ticker or company name. Open a result t
 
 The app stores watchlists, saved symbols, selections, and fetched prices in `.stock-analyzer/workspace.sqlite`. The directory is ignored by Git. Set `STOCK_DATABASE_PATH` in `.env` to use a different file in a private directory. To back up or restore the database, stop the app and copy the containing directory, including any SQLite sidecar files.
 
-The versioned stock API has an [OpenAPI document](http://127.0.0.1:3000/api/v1/openapi.json). Use the port configured for your app.
+The stock API has an [OpenAPI document](http://127.0.0.1:3000/api/v1/openapi.json). Use the port configured for your app.
 
 ## Market data and accounts
 
