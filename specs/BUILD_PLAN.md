@@ -2,15 +2,21 @@
 
 Build a local U.S. stock and ETF workspace around a shared symbol selector, interactive chart, and watchlists. Add price-based signals first, then options exposure and alerts as the data becomes available.
 
-| Phase | Deliverable | Dependency |
-| --- | --- | --- |
-| 1 | Stock search, persistent watchlists and price history, and interactive chart | Existing price providers and local SQLite |
-| 1.1 | Proposed Fastify migration and Speaker Workbench-style project layout | Phase 1 |
-| 2 | Daily VIX, relative strength, price performance, bullish and bearish pattern detection, and interactive stock analysis reports | Phase 1 and public Cboe history |
-| 3 | Weekly equity and ETF GEX, plus VIX options GEX | Verified options data and entitlement |
-| 4 | In-app GEX and price recovery alerts | Comparable local snapshots and, for headline context, timestamped news and intraday bars |
+Phase 1, Phase 1.1, the later chart intervals, and the GitHub checks are complete on `main`. Phase 2 has not started.
+
+| Phase | Status | Deliverable | Dependency |
+| --- | --- | --- | --- |
+| 1 | Complete | Stock search, persistent watchlists and price history, and interactive chart | Existing price providers and local SQLite |
+| 1.1 | Complete | Fastify migration and Speaker Workbench-style project layout | Phase 1 |
+| Chart intervals | Complete | 15-minute, hourly, daily, weekly, and monthly bars on the price chart | Phase 1 price history |
+| GitHub checks | Complete | Typecheck, verification, and production build on pull requests and `main` | Phase 1.1 layout and verification scripts |
+| 2 | Not started | Daily VIX, relative strength, price performance, bullish and bearish pattern detection, and interactive stock analysis reports | Phase 1 and public Cboe history |
+| 3 | Not started | Weekly equity and ETF GEX, plus VIX options GEX | Verified options data and entitlement |
+| 4 | Not started | In-app GEX and price recovery alerts | Comparable local snapshots and, for headline context, timestamped news and intraday bars |
 
 ## Phase 1 — Stock search, watchlists, and chart
+
+**Status: complete.** Search, SQLite watchlists, the interactive chart, studies, persisted price history, sample mode, and the versioned stock API are on `main`.
 
 - Keep Express and Vite on one loopback port with one startup command. Load and validate server configuration at startup, including the port, provider limits, optional forecast executable, and SQLite path. Document defaults in `.env.example` and keep credentials out of browser responses and logs.
 - Add ticker and company-name search for U.S.-listed stocks and ETFs. Debounce and cache search requests. Use a normalized instrument identity with provider-specific ticker mappings for symbols such as share classes.
@@ -22,7 +28,9 @@ Build a local U.S. stock and ETF workspace around a shared symbol selector, inte
 
 **Acceptance criteria.** Search for a supported U.S. symbol outside the current watchlist and open it. Create two lists, add and remove symbols, restart the server, and open the app in a fresh browser session. Verify the saved lists, selection, and charts are restored, including the last stored bars when a provider is unavailable. Check that repeated fetches avoid duplicate bars, startup reports invalid configuration clearly, and offline sample mode works. [Lightweight Charts indicator guide](https://tradingview.github.io/lightweight-charts/tutorials/analysis-indicators)
 
-## Phase 1.1 — Proposed Fastify and project structure refactor
+## Phase 1.1 — Fastify and project structure refactor
+
+**Status: complete.** The app now uses Fastify with `apps/web/`, `apps/api/`, `contracts/`, and `verification/`. Development keeps `npm run dev` and proxies `/api` to a loopback Fastify listener. Production serves the built UI and `/api/v1` from one loopback listener.
 
 Schedule this as a small maintenance change before starting the Phase 2 report. Speaker Workbench separates its web app, API, contracts, and verification under one root package. Adopt those same boundaries and keep the stock app's local SQLite database and optional Python forecast.
 
@@ -33,7 +41,17 @@ Schedule this as a small maintenance change before starting the Phase 2 report. 
 
 **Acceptance criteria.** Use Fastify injection to compare API behavior for valid, invalid, oversized, and cross-origin workspace requests. Open a copy of an existing SQLite workspace and verify watchlists, selections, and price history survive restart. Smoke-test development hot reload, the production UI and API, offline sample charts, and a real sample forecast.
 
+## Chart intervals
+
+**Status: complete.** The price chart interval control offers **15 min**, **1 hour**, **1 day**, **1 week**, and **1 month**. Intraday bars keep timestamps. Fifteen-minute history covers about one month. The chart can pan past the latest bar, and volume-profile levels and a dashed crosshair are on the price pane. SQLite stores each interval separately, including `15min` and `1hour`.
+
+## GitHub checks
+
+**Status: complete.** [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on pull requests and pushes to `main`. The **Stock Intelligence checks** workflow installs the pinned Node and npm versions, then runs `npm ci`, `npm run typecheck`, `npm run verify:phase1`, `npm run verify:phase1.1`, `npm run build`, and `npm run verify:production`.
+
 ## Phase 2 — Daily VIX, relative strength, and stock analysis
+
+**Status: not started.**
 
 ### Volatility and price trend
 
@@ -81,6 +99,8 @@ Generate a report for the selected symbol and explore the chart and findings in 
 
 ## Phase 3 — Options GEX and weekly walls
 
+**Status: not started.**
+
 - Verify provider coverage before subscribing. Check AAPL, SPY, XLK, and VIX/VIXW for expiration coverage, per-contract gamma, open interest, contract multipliers, timestamps, and plan limits. Check the existing provider first and evaluate Massive if it has gaps.
 - For stocks and ETFs, default to the next listed weekly expiration and show the actual date with a selector. Aggregate estimated exposure by strike using gamma, open interest, contract multiplier, and the underlying price. Document the call/put sign assumption and display exposure as an estimate.
 - Show estimated exposure by strike, the strongest call and put walls against spot, net GEX, and a signed gauge based on net exposure divided by gross absolute exposure. Display the source, snapshot timestamp, open-interest date, and incomplete or stale coverage. Treat missing inputs as unknown.
@@ -90,6 +110,8 @@ Generate a report for the selected symbol and explore the chart and findings in 
 **Acceptance criteria.** Reconcile a sample chain with a hand calculation, including a nonstandard multiplier and missing fields. Changing expiry updates the walls and gauge together. A provider failure leaves the price chart and daily VIX usable. Release VIX options GEX once its data and calculation are verified. [Massive options coverage](https://massive.com/options) · [Massive options plans](https://www.massive.com/pricing?product=options) · [Cboe VIX options specifications](https://www.cboe.com/tradable-products/vix/vix-options/specifications)
 
 ## Phase 4 — In-app alerts
+
+**Status: not started.**
 
 - **Deep negative GEX acceleration.** Flag when net GEX is unusually negative relative to comparable snapshots and deteriorates by more than a configurable threshold. Compare compatible expiration horizons and calculation versions. Require enough history and suppress alerts when an expiry roll or incomplete snapshot makes the comparison unreliable.
 - **Rebound off the intraday low.** Use a completed session to measure the drop from the prior close to the session low and the portion of the session range recovered by the close. Make both thresholds configurable. Add headline context when a timestamped news item lines up with the move in intraday bars and label the timing as a coincidence.
@@ -103,7 +125,7 @@ Generate a report for the selected symbol and explore the chart and findings in 
 | --- | --- | --- |
 | Frontend | Keep React, Vite, and Tailwind. Introduce TanStack Query for shared report requests, cancellation, and cache invalidation. Configure retries and background refresh around provider limits. | When report, chart, and comparison views start requesting the same data. [TanStack Query](https://tanstack.com/query/latest/docs/framework/react/overview) |
 | Charts | Keep Lightweight Charts for candles, studies, and chart annotations. Replace hosted TradingView previews with local charts from the price store. Evaluate Apache ECharts for comparisons, GEX bars, and heatmaps before replacing any D3 or Recharts views. | When a prototype confirms the new library can cover enough of the existing views to simplify maintenance. [Lightweight Charts plugins](https://tradingview.github.io/lightweight-charts/docs/plugins/intro) · [Apache ECharts](https://echarts.apache.org/en/feature.html) |
-| Backend and persistence | Adopt Fastify in Phase 1.1 and keep local SQLite. Consider Drizzle if report snapshots or options history make schema changes and queries harder to maintain. | After the Fastify migration, when the persisted models grow. [Drizzle SQLite support](https://orm.drizzle.team/docs/sqlite/get-started-sqlite) |
+| Backend and persistence | Keep Fastify and local SQLite. Consider Drizzle if report snapshots or options history make schema changes and queries harder to maintain. | When the persisted models grow. [Drizzle SQLite support](https://orm.drizzle.team/docs/sqlite/get-started-sqlite) |
 | Forecast | Use the CPU-only XGBoost package where compatible wheels are published and the standard package elsewhere. Compare forecast quality with a simple baseline using chronological validation before changing the model. | When evaluating forecast quality. [XGBoost CPU install](https://xgboost.readthedocs.io/en/stable/install.html#minimal-installation-cpu-only) · [TimeSeriesSplit](https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.TimeSeriesSplit.html) |
 | Market data | Keep Twelve Data and Yahoo Finance for prices. Evaluate Massive for GEX and verify the required gamma, open interest, expirations, and VIX/VIXW coverage on the intended plan. | Before committing to an options data subscription in Phase 3. [Massive option chain snapshots](https://massive.com/docs/rest/options/snapshots/option-chain-snapshot) |
 
