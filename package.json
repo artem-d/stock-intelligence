@@ -8,16 +8,18 @@
     "node": ">=26.15.1"
   },
   "scripts": {
-    "dev": "tsx server/index.ts",
-    "build": "tsc --noEmit && vite build",
-    "start": "tsx server/index.ts --production",
-    "verify:phase1": "node --import tsx verification/phase1.test.ts"
+    "dev": "tsx apps/api/dev.ts",
+    "build": "tsc --noEmit && vite build --config apps/web/vite.config.ts",
+    "start": "tsx apps/api/index.ts --production",
+    "verify:phase1": "node --import tsx verification/phase1.test.ts",
+    "verify:phase1.1": "node --import tsx verification/phase1.1.test.ts"
   },
   "dependencies": {
     "@asteasolutions/zod-to-openapi": "^9.3.0",
+    "@fastify/static": "^11.0.0",
     "clsx": "^2.1.1",
     "d3": "^7.9.0",
-    "express": "^5.3.0",
+    "fastify": "^5.12.10",
     "lightweight-charts": "^5.4.0",
     "lucide-react": "^1.96.0",
     "motion": "^15.0.3",
@@ -34,7 +36,6 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.14",
     "@types/d3": "^7.4.3",
-    "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

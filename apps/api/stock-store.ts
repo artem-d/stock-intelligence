@@ -1,8 +1,8 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { Instrument, Workspace, WorkspaceChange } from '../shared/stock-contracts';
-import type { LiveProvider } from '../market-mode';
+import type { Instrument, Workspace, WorkspaceChange } from '../../contracts/stock-contracts';
+import type { LiveProvider } from '../../contracts/market-mode';
 import { historyLimit, type Bar, type Interval } from './market';
 
 export type Listing = Instrument & { yahoo: string; twelve: string; mic: string };

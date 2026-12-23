@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { forecastScript } from './config';
 import type { Bar } from './market';
 
 export function stockIndicators(bars: Bar[]) {
@@ -34,7 +35,7 @@ export async function runForecast(rows: ReturnType<typeof stockIndicators>) {
   if (running) throw new ForecastBusyError();
   const { PATH, SystemRoot, LANG } = process.env;
   return new Promise<{ trend: string; asOf: string } | { error: string }>((resolve, reject) => {
-    const child = spawn(executable, ['server/forecast.py'], {
+    const child = spawn(executable, [forecastScript], {
       stdio: ['pipe', 'pipe', 'ignore'], timeout: 30_000, killSignal: 'SIGKILL',
       env: { PATH, SystemRoot, LANG },
     });

@@ -1,6 +1,12 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadEnvFile } from 'node:process';
+
+export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+export const webRoot = path.join(repoRoot, 'apps/web');
+export const webDist = path.join(webRoot, 'dist');
+export const forecastScript = path.join(repoRoot, 'apps/api/forecast.py');
 
 function integer(value: string | undefined, name: string, fallback: number, max: number) {
   if (value === undefined) return fallback;
@@ -12,7 +18,8 @@ function integer(value: string | undefined, name: string, fallback: number, max:
 }
 
 export function readConfig() {
-  if (existsSync('.env')) loadEnvFile('.env');
+  const envFile = path.join(repoRoot, '.env');
+  if (existsSync(envFile)) loadEnvFile(envFile);
   const env = process.env;
   if (env.STOCK_DATABASE_PATH !== undefined && !env.STOCK_DATABASE_PATH.trim()) {
     throw new Error('STOCK_DATABASE_PATH must be a nonempty file path.');
@@ -22,9 +29,11 @@ export function readConfig() {
   }
   return {
     port: integer(env.PORT, 'PORT', 3000, 65535),
-    database: path.resolve(env.STOCK_DATABASE_PATH ?? '.stock-analyzer/workspace.sqlite'),
+    database: path.resolve(repoRoot, env.STOCK_DATABASE_PATH ?? '.stock-analyzer/workspace.sqlite'),
     credits: integer(env.TWELVE_DATA_CREDITS_PER_MINUTE, 'TWELVE_DATA_CREDITS_PER_MINUTE', 8, Number.MAX_SAFE_INTEGER),
     twelveDataKey: env.TWELVE_DATA_API_KEY?.trim(),
-    python: env.FORECAST_PYTHON ?? path.resolve('.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'),
+    python: env.FORECAST_PYTHON ?? path.resolve(repoRoot, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'),
   };
 }
+
+export type AppConfig = ReturnType<typeof readConfig>;

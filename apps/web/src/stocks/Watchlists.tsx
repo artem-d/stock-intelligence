@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Plus, X } from 'lucide-react';
-import type { MarketMode } from '../../market-mode';
-import type { Instrument, Workspace, WorkspaceChange } from '../../shared/stock-contracts';
+import type { MarketMode } from '../../../../contracts/market-mode';
+import type { Instrument, Workspace, WorkspaceChange } from '../../../../contracts/stock-contracts';
 import { stockRequest, withMode } from './stock-client';
 
 const control = 'rounded-md border border-[#36483f] px-2.5 py-1 text-xs text-[#c6d6ce] hover:bg-[#24362f] disabled:opacity-40';

@@ -1,4 +1,4 @@
-import type { BarInterval, MarketMode } from '../../market-mode';
+import type { BarInterval, MarketMode } from '../../../../contracts/market-mode';
 
 export function withMode(path: string, mode: MarketMode, interval?: BarInterval) {
   return '/api/v1' + path + (path.includes('?') ? '&' : '?') + 'mode=' + mode

@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Globe, RefreshCcw, Info, ChevronRight, LayoutDashboard } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import type { MarketMode, PriceSource } from '../../market-mode';
+import type { MarketMode, PriceSource } from '../../../../contracts/market-mode';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));

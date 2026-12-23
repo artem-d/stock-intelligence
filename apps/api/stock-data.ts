@@ -1,5 +1,5 @@
-import type { LiveProvider, MarketMode, PriceSource } from '../market-mode';
-import { symbolSchema, type Earnings, type Instrument } from '../shared/stock-contracts';
+import type { LiveProvider, MarketMode, PriceSource } from '../../contracts/market-mode';
+import { symbolSchema, type Earnings, type Instrument } from '../../contracts/stock-contracts';
 import { providerBars, sampleBars, sourceName, stockPriceFreshness, usMarketMic, yahoo, type Bar, type Interval } from './market';
 import { StockStore, type Listing } from './stock-store';
 

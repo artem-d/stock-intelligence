@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Activity, ChartNoAxesCombined, Grid2X2, Orbit } from 'lucide-react';
-import { marketMode, type MarketMode } from '../market-mode';
+import { marketMode, type MarketMode } from '../../../contracts/market-mode';
 import './index.css';
 
 const Stocks = lazy(() => import('./stocks/Stocks'));

@@ -3,8 +3,8 @@ import {
   CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, createChart,
   type IChartApi, type ISeriesApi, type SeriesType, type Time,
 } from 'lightweight-charts';
-import type { BarInterval } from '../../market-mode';
-import type { Earnings, StockData } from '../../shared/stock-contracts';
+import type { BarInterval } from '../../../../contracts/market-mode';
+import type { Earnings, StockData } from '../../../../contracts/stock-contracts';
 import { bandFill, earningsMarkers } from './chart-overlays';
 import { chartTime, formatChartTime, futureTimes, rightPad, sessionDate } from './chart-time';
 import { emaPeriod, priceStudies, rangeVwap, smaPeriod, supportResistance } from './studies';

@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { configureMarket, sampleBars, yahoo, type Bar } from '../server/market';
-import { StockDataService } from '../server/stock-data';
-import { StockStore, type Listing } from '../server/stock-store';
-import { priceStudies, rangeVwap, supportResistance, volumeByPrice, volumeProfileLevels } from '../src/stocks/studies';
+import { configureMarket, sampleBars, yahoo, type Bar } from '../apps/api/market';
+import { StockDataService } from '../apps/api/stock-data';
+import { StockStore, type Listing } from '../apps/api/stock-store';
+import { priceStudies, rangeVwap, supportResistance, volumeByPrice, volumeProfileLevels } from '../apps/web/src/stocks/studies';
 
 function fixture(symbol: string, kind: Listing['kind'] = 'stock'): Listing {
   return { symbol, name: symbol, kind, yahoo: symbol.replace('.', '-'), twelve: symbol, mic: 'XNGS' };

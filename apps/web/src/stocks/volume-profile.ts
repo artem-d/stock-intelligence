@@ -1,7 +1,7 @@
 import type {
   IPrimitivePaneView, ISeriesApi, ISeriesPrimitive, ISeriesPrimitiveAxisView, ITimeScaleApi, Time,
 } from 'lightweight-charts';
-import type { StockData } from '../../shared/stock-contracts';
+import type { StockData } from '../../../../contracts/stock-contracts';
 import { volumeByPrice, volumeProfileLevels } from './studies';
 
 type ProfileLevel = ReturnType<typeof volumeProfileLevels>[number];

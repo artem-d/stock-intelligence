@@ -1,5 +1,5 @@
 import YahooFinance from 'yahoo-finance2';
-import type { LiveProvider, MarketMode, PriceSource } from '../market-mode';
+import type { LiveProvider, MarketMode, PriceSource } from '../../contracts/market-mode';
 
 export type Interval = '15min' | '1hour' | '1day' | '1week' | '1month';
 

@@ -11,5 +11,5 @@
     "esModuleInterop": true,
     "skipLibCheck": true
   },
-  "include": ["src", "server", "vite.config.ts"]
+  "include": ["apps", "contracts", "verification"]
 }

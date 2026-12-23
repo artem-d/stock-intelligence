@@ -1,5 +1,5 @@
 import type { IPrimitivePaneView, ISeriesApi, ISeriesPrimitive, ITimeScaleApi, Time } from 'lightweight-charts';
-import type { Earnings, StockData } from '../../shared/stock-contracts';
+import type { Earnings, StockData } from '../../../../contracts/stock-contracts';
 import { chartTime, sessionDate } from './chart-time';
 
 type PriceCoordinates = Pick<ISeriesApi<'Line'>, 'priceToCoordinate'>;

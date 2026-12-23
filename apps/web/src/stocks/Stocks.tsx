@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChartLine, RefreshCw } from 'lucide-react';
-import { barInterval, type BarInterval, type MarketMode } from '../../market-mode';
-import type { Earnings, Forecast, StockData, Workspace, WorkspaceChange } from '../../shared/stock-contracts';
+import { barInterval, type BarInterval, type MarketMode } from '../../../../contracts/market-mode';
+import type { Earnings, Forecast, StockData, Workspace, WorkspaceChange } from '../../../../contracts/stock-contracts';
 import PriceChart, { ChartIntervalControl } from './PriceChart';
 import Watchlists from './Watchlists';
 import { chartTime, formatChartTime } from './chart-time';

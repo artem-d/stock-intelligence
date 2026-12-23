@@ -1,5 +1,5 @@
 import type { Time, UTCTimestamp } from 'lightweight-charts';
-import type { BarInterval } from '../../market-mode';
+import type { BarInterval } from '../../../../contracts/market-mode';
 
 export const futureBars = 64;
 export const rightPad = 16;
