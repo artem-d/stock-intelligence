@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ChartLine, RefreshCw } from 'lucide-react';
 import { barInterval, type BarInterval, type MarketMode } from '../../market-mode';
 import type { Earnings, Forecast, StockData, Workspace, WorkspaceChange } from '../../shared/stock-contracts';
-import PriceChart from './PriceChart';
+import PriceChart, { ChartIntervalControl } from './PriceChart';
 import Watchlists from './Watchlists';
 import { stockRequest, withMode } from './stock-client';
 
@@ -50,11 +50,9 @@ const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD
 const changeFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', signDisplay: 'exceptZero' });
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', signDisplay: 'exceptZero', maximumFractionDigits: 2 });
 const refreshInterval = 30_000;
-const intervals: { id: BarInterval; label: string; atr: string }[] = [
-  { id: '1d', label: '1 day', atr: '14-day ATR' },
-  { id: '1w', label: '1 week', atr: '14-week ATR' },
-  { id: '1m', label: '1 month', atr: '14-month ATR' },
-];
+const atrLabels: Record<BarInterval, string> = {
+  '1d': '14-day ATR', '1w': '14-week ATR', '1m': '14-month ATR',
+};
 
 function sameBars(previous: StockData['bars'], next: StockData['bars']) {
   return previous.length === next.length && previous.every((bar, index) => {
@@ -78,7 +76,7 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
   const symbol = workspace?.selected?.symbol;
   const kind = workspace?.selected?.kind;
   const key = `${symbol}:${mode}:${interval}`;
-  const intervalCopy = intervals.find(item => item.id === interval) ?? intervals[0];
+  const atrLabel = atrLabels[interval];
   const result = loaded?.key === key ? loaded : undefined;
   const stock = result?.stock;
 
@@ -180,13 +178,6 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
   return (
     <main className="min-h-screen w-full px-4 pb-12 sm:px-6">
       <div className="flex flex-wrap items-center justify-end gap-2 border-b border-[#25302b] py-2.5">
-        <label className="flex items-center gap-2 text-xs text-[#a2b4aa]">
-          Interval
-          <select className="rounded-md border border-[#36483f] bg-[#17231e] px-2 py-1 text-[#e9f4ee]"
-            value={interval} onChange={event => changeInterval(event.target.value)}>
-            {intervals.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-          </select>
-        </label>
         {symbol && <span className="text-xs text-[#a2b4aa]" title="Checks the selected stock every 30 seconds while this tab is visible. Provider prices are cached for one minute.">Auto-check · 30s</span>}
         <button type="button" onClick={() => { setWorkspaceError(''); setRefresh(count => count + 1); reloadPrices.current?.(); }} disabled={busy}
           className="flex items-center gap-1.5 rounded-md border border-[#36483f] px-2 py-1 text-xs text-[#c6d6ce] hover:bg-[#24362f]">
@@ -217,33 +208,45 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
             )}
             {stock?.stale && <p role="status" className="mb-3 text-sm text-amber-300">Showing saved prices through {last?.date}. Live refresh failed.</p>}
             {stock && result?.error && <p role="status" className="mb-2 text-xs text-amber-300">Price refresh failed. Showing the last loaded chart.</p>}
-            {stock ? (
-              <>
-                <dl className="mb-2 flex flex-wrap gap-x-5 gap-y-1 rounded-md border border-[#25302b] bg-[#111714] px-3 py-1.5 text-xs">
-                  {[
-                    ['52-week high', stock.high], ['52-week low', stock.low],
-                    ['Average close', stock.average], [intervalCopy.atr, stock.atr14],
-                  ].map(([label, value]) => (
-                    <div key={label} className="flex items-baseline gap-1.5">
-                      <dt className="text-[#a2b4aa]">{label}</dt>
-                      <dd className="font-mono font-semibold text-[#e9f4ee]">{money.format(Number(value))}</dd>
-                    </div>
-                  ))}
-                </dl>
-                <div className="rounded-lg border border-[#2b363a] bg-[#121a1d] p-2 sm:p-3">
-                  <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
-                    <ChartLine size={16} className="text-[#83ddb6]" aria-hidden="true" /> Price chart
-                  </h3>
+            {stock && (
+              <dl className="mb-2 flex flex-wrap gap-x-5 gap-y-1 rounded-md border border-[#25302b] bg-[#111714] px-3 py-1.5 text-xs">
+                {[
+                  ['52-week high', stock.high], ['52-week low', stock.low],
+                  ['Average close', stock.average], [atrLabel, stock.atr14],
+                ].map(([label, value]) => (
+                  <div key={label} className="flex items-baseline gap-1.5">
+                    <dt className="text-[#a2b4aa]">{label}</dt>
+                    <dd className="font-mono font-semibold text-[#e9f4ee]">{money.format(Number(value))}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {symbol ? (
+              <div className="rounded-lg border border-[#2b363a] bg-[#121a1d] p-2 sm:p-3">
+                <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                  <ChartLine size={16} className="text-[#83ddb6]" aria-hidden="true" /> Price chart
+                </h3>
+                {stock ? (
                   <PriceChart key={key} bars={stock.bars} earnings={earningsResult?.history}
-                    earningsError={earningsResult?.error} showEarnings={kind === 'stock'} />
-                </div>
-                <ForecastPanel key={`${symbol}:${mode}`} symbol={symbol!} mode={mode} />
-              </>
+                    earningsError={earningsResult?.error} showEarnings={kind === 'stock'}
+                    interval={interval} onIntervalChange={changeInterval} />
+                ) : (
+                  <>
+                    <div className="mb-2">
+                      <ChartIntervalControl interval={interval} onChange={changeInterval} />
+                    </div>
+                    <p className="grid min-h-56 place-items-center p-4 text-center text-sm text-[#a2b4aa]" role="status">
+                      {result?.error ?? 'Loading prices…'}
+                    </p>
+                  </>
+                )}
+              </div>
             ) : (
               <p className="grid min-h-56 place-items-center rounded-xl border border-[#25302b] p-4 text-center text-sm text-[#a2b4aa]" role="status">
-                {symbol ? result?.error ?? 'Loading prices…' : 'Open a search result or choose a symbol from a watchlist.'}
+                Open a search result or choose a symbol from a watchlist.
               </p>
             )}
+            {stock && <ForecastPanel key={`${symbol}:${mode}`} symbol={symbol!} mode={mode} />}
           </section>
         </div>
       ) : !workspaceError && <p role="status" className="pt-5 text-sm">Opening the local workspace…</p>}
