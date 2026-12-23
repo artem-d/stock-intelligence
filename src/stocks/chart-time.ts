@@ -37,9 +37,10 @@ function nextSessionDate(date: string) {
 
 export function futureTimes(last: string, interval: BarInterval, count = futureBars): Time[] {
   const times: Time[] = [];
-  if (interval === '1h') {
+  if (interval === '15m' || interval === '1h') {
     const start = Math.floor(Date.parse(last) / 1000);
-    for (let i = 1; i <= count; i++) times.push((start + i * 3600) as UTCTimestamp);
+    const step = interval === '15m' ? 900 : 3600;
+    for (let i = 1; i <= count; i++) times.push((start + i * step) as UTCTimestamp);
     return times;
   }
   let cursor = sessionDate(last);

@@ -11,6 +11,7 @@ import { emaPeriod, priceStudies, rangeVwap, smaPeriod, supportResistance } from
 import { volumeProfile } from './volume-profile';
 
 const chartIntervals: { id: BarInterval; label: string }[] = [
+  { id: '15m', label: '15 min' },
   { id: '1h', label: '1 hour' },
   { id: '1d', label: '1 day' },
   { id: '1w', label: '1 week' },
@@ -114,7 +115,7 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
 
   useEffect(() => {
     const element = container.current!;
-    const hourly = interval === '1h';
+    const intraday = interval === '15m' || interval === '1h';
     const chart = createChart(element, {
       autoSize: true,
       layout: {
@@ -122,12 +123,12 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
         panes: { separatorColor: '#324044', separatorHoverColor: '#526568' },
       },
       grid: { vertLines: { color: '#202c30' }, horzLines: { color: '#29363a' } },
-      localization: hourly ? {
+      localization: intraday ? {
         timeFormatter: (time: Time) => formatChartTime(time),
       } : undefined,
       timeScale: {
         borderColor: '#324044', fixLeftEdge: true, fixRightEdge: false, rightOffset: rightPad,
-        lockVisibleTimeRangeOnResize: true, timeVisible: hourly, secondsVisible: false,
+        lockVisibleTimeRangeOnResize: true, timeVisible: intraday, secondsVisible: false,
       },
       rightPriceScale: { borderColor: '#324044' },
       crosshair: {

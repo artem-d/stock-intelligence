@@ -1,14 +1,24 @@
 import YahooFinance from 'yahoo-finance2';
 import type { LiveProvider, MarketMode, PriceSource } from '../market-mode';
 
-export type Interval = '1hour' | '1day' | '1week' | '1month';
+export type Interval = '15min' | '1hour' | '1day' | '1week' | '1month';
 
 export function intervalFromQuery(value: unknown): Interval {
+  if (value === '15m' || value === '15min') return '15min';
   if (value === '1h' || value === '1hour' || value === '60m') return '1hour';
   return value === '1w' || value === '1week' ? '1week' : value === '1m' || value === '1month' ? '1month' : '1day';
 }
 
+export function historyLimit(interval: Interval) {
+  return interval === '15min' ? fifteenMinuteHistoryLimit : stockHistoryLimit;
+}
+
+function isIntraday(interval: Interval) {
+  return interval === '15min' || interval === '1hour';
+}
+
 function historyCount(interval: Interval, extended: boolean) {
+  if (interval === '15min') return extended ? fifteenMinuteHistoryLimit : 260;
   if (interval === '1hour') return extended ? stockHistoryLimit : 252;
   if (interval === '1day') return extended ? stockHistoryLimit : 252;
   if (interval === '1week') return extended ? 260 : 104;
@@ -19,7 +29,7 @@ const hourlyStamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
 const sessionDate = /^\d{4}-\d{2}-\d{2}$/;
 
 function validBarTime(date: string, interval: Interval) {
-  return interval === '1hour' ? hourlyStamp.test(date) && Number.isFinite(Date.parse(date)) : sessionDate.test(date);
+  return isIntraday(interval) ? hourlyStamp.test(date) && Number.isFinite(Date.parse(date)) : sessionDate.test(date);
 }
 
 function isoUtc(value: Date | string) {
@@ -28,11 +38,12 @@ function isoUtc(value: Date | string) {
 }
 
 function twelveDataTime(datetime: string, interval: Interval) {
-  return interval === '1hour' ? isoUtc(datetime) : datetime.slice(0, 10);
+  return isIntraday(interval) ? isoUtc(datetime) : datetime.slice(0, 10);
 }
 export type Bar = { date: string; open: number; high: number; low: number; close: number; volume: number | null };
 
 export const stockHistoryLimit = 500;
+export const fifteenMinuteHistoryLimit = 572;
 export const stockPriceFreshness = 60_000;
 
 export const WATCHLIST = [
@@ -83,23 +94,23 @@ function nyParts(stamp: Date) {
   return { weekday: parts.weekday, minutes: Number(parts.hour) * 60 + Number(parts.minute) };
 }
 
-function previousSampleHour(stamp: Date) {
-  let previous = new Date(stamp.getTime() - 3_600_000);
+function previousSampleStamp(stamp: Date, stepMs: number, lastMinutes: number) {
+  let previous = new Date(stamp.getTime() - stepMs);
   let clock = nyParts(previous);
-  if (!['Sat', 'Sun'].includes(clock.weekday) && clock.minutes >= 9 * 60 + 30 && clock.minutes <= 15 * 60 + 30) {
+  if (!['Sat', 'Sun'].includes(clock.weekday) && clock.minutes >= 9 * 60 + 30 && clock.minutes <= lastMinutes) {
     return previous;
   }
   do {
-    previous = new Date(previous.getTime() - 3_600_000);
+    previous = new Date(previous.getTime() - stepMs);
     clock = nyParts(previous);
-  } while (['Sat', 'Sun'].includes(clock.weekday) || clock.minutes !== 15 * 60 + 30);
+  } while (['Sat', 'Sun'].includes(clock.weekday) || clock.minutes !== lastMinutes);
   return previous;
 }
 
 export function sampleBars(symbol: string, interval: Interval, extended = false): Bar[] {
   const seed = [...symbol].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0, 0);
   const date = new Date(Date.UTC(2026, 1, 27));
-  let hour = new Date('2026-02-27T20:30:00.000Z');
+  let hour = new Date(interval === '15min' ? '2026-02-27T20:45:00.000Z' : '2026-02-27T20:30:00.000Z');
   const result: Bar[] = [];
   const count = historyCount(interval, extended);
   while (result.length < count) {
@@ -109,12 +120,14 @@ export function sampleBars(symbol: string, interval: Interval, extended = false)
     const close = base * (1.15 - index / (count * 7) + 0.075 * Math.sin(wave) + 0.023 * Math.cos(index * 0.65));
     const open = close * (1 + 0.009 * Math.sin(index * 0.8 + seed));
     result.push({
-      date: interval === '1hour' ? hour.toISOString() : date.toISOString().slice(0, 10), open, close,
+      date: isIntraday(interval) ? hour.toISOString() : date.toISOString().slice(0, 10), open, close,
       high: Math.max(open, close) * 1.012, low: Math.min(open, close) * 0.989,
       volume: extended ? Math.round(700_000 + (seed % 200) * 10_000 + 950_000 * Math.sin(index * 0.67) ** 2) : null,
     });
-    if (interval === '1hour') {
-      hour = previousSampleHour(hour);
+    if (interval === '15min') {
+      hour = previousSampleStamp(hour, 15 * 60_000, 15 * 60 + 45);
+    } else if (interval === '1hour') {
+      hour = previousSampleStamp(hour, 3_600_000, 15 * 60 + 30);
     } else if (interval === '1week') {
       date.setUTCDate(date.getUTCDate() - 7);
     } else if (interval === '1month') {
@@ -144,7 +157,7 @@ async function twelveDataBars(symbol: string, interval: Interval, key: string, e
   const count = historyCount(interval, extended);
   const params = new URLSearchParams({
     symbol, interval: interval === '1hour' ? '1h' : interval, outputsize: String(count),
-    ...(interval === '1hour' ? { timezone: 'UTC' } : {}),
+    ...(isIntraday(interval) ? { timezone: 'UTC' } : {}),
   });
   if (symbol.endsWith('.NS')) {
     params.set('symbol', symbol.slice(0, -3));
@@ -177,24 +190,25 @@ function normalizeVolume(value: string | number | null | undefined) {
 
 async function yahooBars(symbol: string, interval: Interval, extended: boolean, mic?: string): Promise<Bar[]> {
   const start = new Date();
-  if (interval === '1hour') start.setUTCDate(start.getUTCDate() - (extended ? 180 : 90));
+  if (interval === '15min') start.setUTCDate(start.getUTCDate() - (extended ? 35 : 20));
+  else if (interval === '1hour') start.setUTCDate(start.getUTCDate() - (extended ? 180 : 90));
   else start.setUTCFullYear(start.getUTCFullYear() - (
     interval === '1month' ? (extended ? 10 : 5) : interval === '1week' ? (extended ? 5 : 2) : interval === '1day' && !extended ? 1 : 2
   ));
   const result = await yahoo.chart(symbol, {
     period1: start,
-    interval: interval === '1hour' ? '1h' : interval === '1day' ? '1d' : interval === '1week' ? '1wk' : '1mo',
+    interval: interval === '15min' ? '15m' : interval === '1hour' ? '1h' : interval === '1day' ? '1d' : interval === '1week' ? '1wk' : '1mo',
   }, { fetchOptions: { signal: AbortSignal.timeout(15_000) } });
   if (mic && (result.meta.symbol !== symbol || result.meta.currency !== 'USD' || usMarketMic(result.meta.exchangeName) !== mic)) {
     throw new Error('Yahoo Finance did not confirm the requested U.S. listing.');
   }
   return result.quotes.flatMap(({ date, open, high, low, close, volume }) => {
     if (open == null || high == null || low == null || close == null) return [];
-    const stamp = interval === '1hour' ? isoUtc(date) : new Intl.DateTimeFormat('en-CA', {
+    const stamp = isIntraday(interval) ? isoUtc(date) : new Intl.DateTimeFormat('en-CA', {
       timeZone: result.meta.exchangeTimezoneName, year: 'numeric', month: '2-digit', day: '2-digit',
     }).format(date);
     return stamp ? [{ date: stamp, open, high, low, close, volume: normalizeVolume(volume) }] : [];
-  }).slice(extended ? -stockHistoryLimit : 0);
+  }).slice(extended ? -historyLimit(interval) : 0);
 }
 
 export function providerBars(source: LiveProvider, symbol: string, interval: Interval, extended = false, mic?: string): Promise<Bar[]> {
@@ -209,7 +223,7 @@ export function providerBars(source: LiveProvider, symbol: string, interval: Int
     .then(rows => {
       const bars = rows.filter(row => validBarTime(row.date, interval) &&
         [row.open, row.high, row.low, row.close].every(value => Number.isFinite(value) && value > 0));
-      if (bars.length < (extended ? 1 : interval === '1hour' || interval === '1day' ? 30 : interval === '1week' ? 19 : 12)) {
+      if (bars.length < (extended ? 1 : isIntraday(interval) || interval === '1day' ? 30 : interval === '1week' ? 19 : 12)) {
         throw new Error('Insufficient valid price bars');
       }
       return bars.sort((a, b) => a.date.localeCompare(b.date));

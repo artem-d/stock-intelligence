@@ -3,7 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Instrument, Workspace, WorkspaceChange } from '../shared/stock-contracts';
 import type { LiveProvider } from '../market-mode';
-import { stockHistoryLimit, type Bar, type Interval } from './market';
+import { historyLimit, type Bar, type Interval } from './market';
 
 export type Listing = Instrument & { yahoo: string; twelve: string; mic: string };
 
@@ -23,14 +23,20 @@ export class StockStore {
       this.db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
       this.transaction(() => {
         const version = Number(this.db.prepare('PRAGMA user_version').get()?.user_version);
-        if (version === 3) return;
+        if (version === 4) return;
+        if (version === 3) {
+          this.migrateToFifteenMinute();
+          return;
+        }
         if (version === 2) {
           this.migrateToHourly();
+          this.migrateToFifteenMinute();
           return;
         }
         if (version === 1) {
           this.migrateToIntervalKeys();
           this.migrateToHourly();
+          this.migrateToFifteenMinute();
           return;
         }
         if (version !== 0) throw new Error('Unsupported stock database schema version.');
@@ -54,13 +60,13 @@ export class StockStore {
           ) STRICT;
           CREATE TABLE price_bars (
             symbol TEXT NOT NULL REFERENCES instruments(symbol), provider TEXT NOT NULL,
-            interval TEXT NOT NULL CHECK(interval IN ('1hour', '1day', '1week', '1month')), date TEXT NOT NULL,
+            interval TEXT NOT NULL CHECK(interval IN ('15min', '1hour', '1day', '1week', '1month')), date TEXT NOT NULL,
             open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL, volume REAL,
             PRIMARY KEY(symbol, provider, interval, date)
           ) STRICT;
           CREATE TABLE price_refreshes (
             symbol TEXT NOT NULL REFERENCES instruments(symbol), provider TEXT NOT NULL,
-            interval TEXT NOT NULL CHECK(interval IN ('1hour', '1day', '1week', '1month')), fetched_at INTEGER NOT NULL,
+            interval TEXT NOT NULL CHECK(interval IN ('15min', '1hour', '1day', '1week', '1month')), fetched_at INTEGER NOT NULL,
             PRIMARY KEY(symbol, provider, interval)
           ) STRICT;
         `);
@@ -73,7 +79,7 @@ export class StockStore {
         const selected = seed[0] ?? null;
         this.db.prepare('UPDATE watchlists SET selected = ? WHERE id = 1').run(selected);
         this.db.prepare('INSERT INTO workspace VALUES (1, 1, ?)').run(selected);
-        this.db.exec('PRAGMA user_version = 3');
+        this.db.exec('PRAGMA user_version = 4');
       });
     } catch (error) {
       this.db.close();
@@ -132,6 +138,31 @@ export class StockStore {
       DROP TABLE price_refreshes;
       ALTER TABLE price_refreshes_v3 RENAME TO price_refreshes;
       PRAGMA user_version = 3;
+    `);
+  }
+
+  private migrateToFifteenMinute() {
+    this.db.exec(`
+      CREATE TABLE price_bars_v4 (
+        symbol TEXT NOT NULL REFERENCES instruments(symbol), provider TEXT NOT NULL,
+        interval TEXT NOT NULL CHECK(interval IN ('15min', '1hour', '1day', '1week', '1month')), date TEXT NOT NULL,
+        open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL, volume REAL,
+        PRIMARY KEY(symbol, provider, interval, date)
+      ) STRICT;
+      INSERT INTO price_bars_v4 (symbol, provider, interval, date, open, high, low, close, volume)
+        SELECT symbol, provider, interval, date, open, high, low, close, volume FROM price_bars;
+      DROP TABLE price_bars;
+      ALTER TABLE price_bars_v4 RENAME TO price_bars;
+      CREATE TABLE price_refreshes_v4 (
+        symbol TEXT NOT NULL REFERENCES instruments(symbol), provider TEXT NOT NULL,
+        interval TEXT NOT NULL CHECK(interval IN ('15min', '1hour', '1day', '1week', '1month')), fetched_at INTEGER NOT NULL,
+        PRIMARY KEY(symbol, provider, interval)
+      ) STRICT;
+      INSERT INTO price_refreshes_v4 (symbol, provider, interval, fetched_at)
+        SELECT symbol, provider, interval, fetched_at FROM price_refreshes;
+      DROP TABLE price_refreshes;
+      ALTER TABLE price_refreshes_v4 RENAME TO price_refreshes;
+      PRAGMA user_version = 4;
     `);
   }
 
@@ -253,7 +284,7 @@ export class StockStore {
     const bars = (this.db.prepare(`
       SELECT date, open, high, low, close, volume FROM price_bars
       WHERE symbol = ? AND provider = ? AND interval = ? ORDER BY date DESC LIMIT ?
-    `).all(symbol, provider, interval, stockHistoryLimit) as Bar[]).reverse();
+    `).all(symbol, provider, interval, historyLimit(interval)) as Bar[]).reverse();
     return { fetchedAt: Number(row.fetched_at), bars };
   }
 

@@ -52,7 +52,7 @@ const changeFormat = new Intl.NumberFormat('en-US', { style: 'currency', currenc
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', signDisplay: 'exceptZero', maximumFractionDigits: 2 });
 const refreshInterval = 30_000;
 const atrLabels: Record<BarInterval, string> = {
-  '1h': '14-hour ATR', '1d': '14-day ATR', '1w': '14-week ATR', '1m': '14-month ATR',
+  '15m': '14-bar ATR', '1h': '14-hour ATR', '1d': '14-day ATR', '1w': '14-week ATR', '1m': '14-month ATR',
 };
 
 function sameBars(previous: StockData['bars'], next: StockData['bars']) {
