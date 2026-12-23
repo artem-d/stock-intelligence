@@ -1,5 +1,5 @@
 import YahooFinance from 'yahoo-finance2';
-import type { LiveProvider, MarketMode, PriceSource } from '../../contracts/market-mode';
+import type { LiveProvider, MarketMode, PriceSource } from '../../contracts/market-mode.js';
 
 export type Interval = '15min' | '1hour' | '1day' | '1week' | '1month';
 
@@ -50,13 +50,6 @@ export const WATCHLIST = [
   'AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL', 'META', 'TSLA', 'JPM', 'V', 'LLY', 'XOM', 'COST',
 ];
 
-// Keep existing symbol URLs working after changing the displayed watchlist.
-export const STOCK_SYMBOLS = new Set([
-  ...WATCHLIST,
-  'RELIANCE.NS', 'TCS.NS', 'HDFCBANK.NS', 'INFY.NS', 'COALINDIA.NS', 'INDHOTEL.NS',
-  'ADANIENT.NS', 'UNITDSPR.NS', 'ITC.NS', 'IOC.NS', 'SOLARINDS.NS', 'TITAN.NS',
-]);
-
 export const ROTATION_TICKERS = [
   'SPY', 'XLF', 'XLE', 'XLK', 'XLV', 'XLI', 'XLB', 'XLY', 'XLP', 'XLU', 'XLRE', 'XLC',
   'URTH', 'EFA', 'EWJ', 'EWG', 'EWU', 'EWZ', 'EWT', 'INDA', 'FXI', 'EWC', 'EWA',
@@ -75,14 +68,11 @@ export function usMarketMic(exchange: string) {
 const cache = new Map<string, { expires: number; result: Promise<Bar[]> }>();
 const minute = 60_000;
 const credits: number[] = [];
-let marketConfig: { twelveDataKey?: string; credits: number } = { credits: 8 };
 
-export function configureMarket(config: typeof marketConfig) {
-  marketConfig = config;
-}
+export type MarketConfig = { twelveDataKey?: string; credits: number };
 
-export function sourceName(): LiveProvider {
-  return marketConfig.twelveDataKey ? 'Twelve Data' : 'Yahoo Finance';
+export function sourceName(config: MarketConfig): LiveProvider {
+  return config.twelveDataKey ? 'Twelve Data' : 'Yahoo Finance';
 }
 
 const nyClock = new Intl.DateTimeFormat('en-US', {
@@ -115,7 +105,7 @@ export function sampleBars(symbol: string, interval: Interval, extended = false)
   const count = historyCount(interval, extended);
   while (result.length < count) {
     const index = count - result.length;
-    const base = (symbol.endsWith('.NS') ? 400 : 90) + seed % 140;
+    const base = 90 + seed % 140;
     const wave = index / (5 + seed % 10) + seed % 17;
     const close = base * (1.15 - index / (count * 7) + 0.075 * Math.sin(wave) + 0.023 * Math.cos(index * 0.65));
     const open = close * (1 + 0.009 * Math.sin(index * 0.8 + seed));
@@ -140,8 +130,8 @@ export function sampleBars(symbol: string, interval: Interval, extended = false)
   return result.reverse();
 }
 
-async function takeTwelveDataCredit() {
-  const limit = marketConfig.credits;
+async function takeTwelveDataCredit(config: MarketConfig) {
+  const limit = config.credits;
   while (true) {
     const now = Date.now();
     while (credits.length && credits[0] + minute <= now) credits.shift();
@@ -153,27 +143,23 @@ async function takeTwelveDataCredit() {
   }
 }
 
-async function twelveDataBars(symbol: string, interval: Interval, key: string, extended: boolean, mic?: string): Promise<Bar[]> {
+async function twelveDataBars(config: MarketConfig, symbol: string, interval: Interval, key: string, extended: boolean, mic?: string): Promise<Bar[]> {
   const count = historyCount(interval, extended);
   const params = new URLSearchParams({
     symbol, interval: interval === '1hour' ? '1h' : interval, outputsize: String(count),
     ...(isIntraday(interval) ? { timezone: 'UTC' } : {}),
   });
-  if (symbol.endsWith('.NS')) {
-    params.set('symbol', symbol.slice(0, -3));
-    params.set('mic_code', 'XNSE');
-  }
   if (mic) params.set('mic_code', mic);
-  await takeTwelveDataCredit();
+  await takeTwelveDataCredit(config);
   const response = await fetch('https://api.twelvedata.com/time_series?' + params, {
     headers: { Authorization: 'apikey ' + key },
     signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) throw new Error('Twelve Data returned HTTP ' + response.status);
-  const payload: {
+  const payload = await response.json() as {
     meta?: { symbol?: string; currency?: string; mic_code?: string };
     values?: { datetime: string; open: string; high: string; low: string; close: string; volume?: string }[];
-  } = await response.json();
+  };
   if (mic && (payload.meta?.symbol !== symbol || payload.meta.currency !== 'USD' || payload.meta.mic_code !== mic)) {
     throw new Error('Twelve Data did not confirm the requested U.S. listing.');
   }
@@ -211,14 +197,14 @@ async function yahooBars(symbol: string, interval: Interval, extended: boolean, 
   }).slice(extended ? -historyLimit(interval) : 0);
 }
 
-export function providerBars(source: LiveProvider, symbol: string, interval: Interval, extended = false, mic?: string): Promise<Bar[]> {
-  const key = marketConfig.twelveDataKey;
+export function providerBars(config: MarketConfig, source: LiveProvider, symbol: string, interval: Interval, extended = false, mic?: string): Promise<Bar[]> {
+  const key = config.twelveDataKey;
   const cacheKey = [source, symbol, interval, extended, mic].join(':');
   const found = cache.get(cacheKey);
   if (found && found.expires > Date.now()) return found.result;
   if (source === 'Twelve Data' && !key) return Promise.reject(new Error('Twelve Data requires an API key.'));
   const request = source === 'Twelve Data' && key
-    ? twelveDataBars(symbol, interval, key, extended, mic) : yahooBars(symbol, interval, extended, mic);
+    ? twelveDataBars(config, symbol, interval, key, extended, mic) : yahooBars(symbol, interval, extended, mic);
   const result = request
     .then(rows => {
       const bars = rows.filter(row => validBarTime(row.date, interval) &&
@@ -237,17 +223,17 @@ export function providerBars(source: LiveProvider, symbol: string, interval: Int
   return result;
 }
 
-export async function getBars(symbol: string, interval: Interval, mode: MarketMode): Promise<PriceSource & { bars: Bar[] }> {
+export async function getBars(config: MarketConfig, symbol: string, interval: Interval, mode: MarketMode): Promise<PriceSource & { bars: Bar[] }> {
   if (mode === 'sample') return { source: 'Sample data', bars: sampleBars(symbol, interval) };
-  const key = marketConfig.twelveDataKey;
-  const primary = mode === 'yahoo' ? 'Yahoo Finance' : sourceName();
+  const key = config.twelveDataKey;
+  const primary = mode === 'yahoo' ? 'Yahoo Finance' : sourceName(config);
   try {
-    return { source: primary, bars: await providerBars(primary, symbol, interval) };
+    return { source: primary, bars: await providerBars(config, primary, symbol, interval) };
   } catch (error) {
     if (!key) throw error;
     const backup = primary === 'Twelve Data' ? 'Yahoo Finance' : 'Twelve Data';
     try {
-      return { source: backup, fallbackFrom: primary, bars: await providerBars(backup, symbol, interval) };
+      return { source: backup, fallbackFrom: primary, bars: await providerBars(config, backup, symbol, interval) };
     } catch (backupError) {
       throw new Error(`${primary} and ${backup} could not load ${symbol}.`, { cause: backupError });
     }

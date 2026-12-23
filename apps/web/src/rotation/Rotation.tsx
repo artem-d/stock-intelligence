@@ -112,7 +112,7 @@ export default function Rotation({ mode }: { mode: MarketMode }) {
     const controller = new AbortController();
     setFailure(undefined);
     const query = new URLSearchParams({ tickers: requestedTickers, benchmark, mode });
-    fetch('/api/rrg-data?' + query, { signal: controller.signal })
+    fetch('/api/v1/rrg-data?' + query, { signal: controller.signal })
       .then(async response => {
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.error);

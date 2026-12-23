@@ -1,14 +1,16 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import Fastify, { type FastifyError } from 'fastify';
+import swagger from '@fastify/swagger';
 import fastifyStatic from '@fastify/static';
-import { type AppConfig, webDist } from './config';
-import { configureMarket, WATCHLIST } from './market';
-import { marketApi } from './market-api';
-import { stockApi } from './stock-api';
-import { StockDataService } from './stock-data';
-import { StockStore } from './stock-store';
-import { configureForecast } from './stocks';
+import {
+  hasZodFastifySchemaValidationErrors, jsonSchemaTransform, serializerCompiler, validatorCompiler,
+} from 'fastify-type-provider-zod';
+import { type AppConfig, webDist } from './config.js';
+import { WATCHLIST } from './market.js';
+import { stockApi } from './stock-api.js';
+import { StockDataService } from './stock-data.js';
+import { StockStore } from './stock-store.js';
 
 function localHosts(port: number) {
   return new Set(['127.0.0.1', 'localhost'].flatMap(host => port === 80 ? [host, host + ':80'] : [host + ':' + port]));
@@ -18,15 +20,30 @@ function isApiUrl(url: string) {
   return url === '/api' || url.startsWith('/api/') || url.startsWith('/api?');
 }
 
+function validationMessage(url: string) {
+  if (url.startsWith('/api/v1/workspace')) return 'Invalid workspace action.';
+  if (url.startsWith('/api/v1/instruments')) return 'Enter a ticker or company name up to 80 characters.';
+  if (url.startsWith('/api/v1/rrg-data')) return 'Choose a supported rotation dataset.';
+  return 'Invalid symbol or data source.';
+}
+
 export async function buildApp(config: AppConfig, options: { production?: boolean } = {}) {
   const production = Boolean(options.production);
-  configureMarket(config);
-  configureForecast(config.python);
-
+  const market = { credits: config.credits, twelveDataKey: config.twelveDataKey };
   const store = new StockStore(config.database, WATCHLIST);
-  const data = new StockDataService(store, Boolean(config.twelveDataKey));
+  const data = new StockDataService(store, market);
   const hosts = localHosts(config.port);
-  const app = Fastify({ bodyLimit: 8 * 1024 });
+  const app = Fastify({ bodyLimit: 8 * 1024, logger: false });
+
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+  await app.register(swagger, {
+    openapi: {
+      info: { title: 'Stock Analyzer', version: '1.0.0' },
+      servers: [{ url: '/api/v1' }],
+    },
+    transform: jsonSchemaTransform,
+  });
 
   app.addHook('onClose', async () => {
     store.close();
@@ -41,6 +58,9 @@ export async function buildApp(config: AppConfig, options: { production?: boolea
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
     if (reply.sent) return;
+    if (hasZodFastifySchemaValidationErrors(error)) {
+      return reply.code(400).send({ error: validationMessage(request.url) });
+    }
     const status = error.statusCode ?? 500;
     if (status === 415 && request.url.startsWith('/api/v1/workspace')) {
       return reply.code(415).send({ error: 'Send a JSON workspace action.' });
@@ -51,8 +71,7 @@ export async function buildApp(config: AppConfig, options: { production?: boolea
     return reply.code(500).send({ error: 'The local workspace could not complete the request.' });
   });
 
-  await app.register(marketApi, { prefix: '/api' });
-  await app.register(stockApi, { prefix: '/api/v1', store, data });
+  await app.register(stockApi, { prefix: '/api/v1', store, data, market, python: config.python });
 
   if (production) {
     if (!existsSync(path.join(webDist, 'index.html'))) throw new Error('Run npm run build before npm start.');

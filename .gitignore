@@ -1,6 +1,8 @@
 node_modules/
 dist/
 apps/web/dist/
+apps/api/dist/
+*.tsbuildinfo
 .venv/
 .env
 .env.local

@@ -541,7 +541,7 @@ export default function Sectors() {
           <span className="text-emerald-500/60 italic">Not financial advice; educational purposes only.</span>
         </div>
         <div className="text-[11px] font-mono text-[#5F6368]">
-          Sector Dashboard v1.3
+          Sector Dashboard
         </div>
       </footer>
     </div>

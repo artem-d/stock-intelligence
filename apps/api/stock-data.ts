@@ -1,7 +1,7 @@
-import type { LiveProvider, MarketMode, PriceSource } from '../../contracts/market-mode';
-import { symbolSchema, type Earnings, type Instrument } from '../../contracts/stock-contracts';
-import { providerBars, sampleBars, sourceName, stockPriceFreshness, usMarketMic, yahoo, type Bar, type Interval } from './market';
-import { StockStore, type Listing } from './stock-store';
+import type { LiveProvider, MarketMode, PriceSource } from '../../contracts/market-mode.js';
+import { symbolSchema, type Earnings, type Instrument } from '../../contracts/stock-contracts.js';
+import { providerBars, sampleBars, sourceName, stockPriceFreshness, usMarketMic, yahoo, type Bar, type Interval, type MarketConfig } from './market.js';
+import { StockStore, type Listing } from './stock-store.js';
 
 const freshness = 15 * 60_000;
 const publicListing = ({ symbol, name, kind }: Listing): Instrument => ({ symbol, name, kind });
@@ -11,7 +11,7 @@ export class StockDataService {
   private pendingPrices = new Map<string, Promise<PriceSource & { bars: Bar[]; stale?: true }>>();
   private earningsCache = new Map<string, { expires: number; result: Promise<Earnings> }>();
 
-  constructor(private store: StockStore, private hasTwelveData: boolean) {}
+  constructor(private store: StockStore, private market: MarketConfig) {}
 
   private lookup(query: string): Promise<Listing[]> {
     const key = query.toUpperCase();
@@ -94,7 +94,6 @@ export class StockDataService {
       for (const quarter of earnings?.earningsChart?.quarterly ?? []) {
         const reported = quarter.reportedDate;
         if (!(reported instanceof Date) || !Number.isFinite(reported.getTime()) || reported.getTime() > Date.now()) continue;
-        // This is the release date, not the fiscal quarter end or an estimated date.
         const date = reported.toISOString().slice(0, 10);
         const eps = typeof quarter.actual === 'number' && Number.isFinite(quarter.actual) ? quarter.actual : null;
         if (!events.has(date) || eps !== null) {
@@ -110,9 +109,9 @@ export class StockDataService {
   }
 
   private async loadPrices(listing: Listing, mode: MarketMode, interval: Interval): Promise<PriceSource & { bars: Bar[]; stale?: true }> {
-    const primary = mode === 'yahoo' ? 'Yahoo Finance' : sourceName();
+    const primary = mode === 'yahoo' ? 'Yahoo Finance' : sourceName(this.market);
     const backup: LiveProvider = primary === 'Yahoo Finance' ? 'Twelve Data' : 'Yahoo Finance';
-    const providers: LiveProvider[] = this.hasTwelveData ? [primary, backup] : [primary];
+    const providers: LiveProvider[] = this.market.twelveDataKey ? [primary, backup] : [primary];
     const sourceFields = (source: LiveProvider): PriceSource =>
       source === primary ? { source } : { source, fallbackFrom: primary };
 
@@ -124,7 +123,7 @@ export class StockDataService {
       let bars;
       try {
         const ticker = source === 'Yahoo Finance' ? listing.yahoo : listing.twelve;
-        bars = await providerBars(source, ticker, interval, true, listing.mic);
+        bars = await providerBars(this.market, source, ticker, interval, true, listing.mic);
       } catch {
         continue;
       }

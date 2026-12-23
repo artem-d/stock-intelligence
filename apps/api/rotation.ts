@@ -1,4 +1,4 @@
-import type { Bar } from './market';
+import type { Bar } from './market.js';
 
 function weekOf(date: string) {
   const monday = new Date(date + 'T00:00:00Z');

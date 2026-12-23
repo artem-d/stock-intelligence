@@ -3,9 +3,20 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEnvFile } from 'node:process';
 
-export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+function findRepoRoot(start: string) {
+  let dir = start;
+  while (true) {
+    if (existsSync(path.join(dir, 'package.json')) && existsSync(path.join(dir, 'apps'))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) throw new Error('Could not find the Stock Analyzer root.');
+    dir = parent;
+  }
+}
+
+export const repoRoot = findRepoRoot(path.dirname(fileURLToPath(import.meta.url)));
 export const webRoot = path.join(repoRoot, 'apps/web');
 export const webDist = path.join(webRoot, 'dist');
+export const apiDist = path.join(repoRoot, 'apps/api/dist');
 export const forecastScript = path.join(repoRoot, 'apps/api/forecast.py');
 
 function integer(value: string | undefined, name: string, fallback: number, max: number) {

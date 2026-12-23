@@ -1,11 +1,23 @@
 import { z } from 'zod';
 
 export const symbolSchema = z.string().regex(/^[A-Z][A-Z0-9.-]{0,19}$/);
+export const errorSchema = z.object({ error: z.string() });
+export const marketModeSchema = z.enum(['market', 'yahoo', 'sample']);
+export const marketQuery = z.object({ mode: marketModeSchema.optional() });
+export const rotationTickerSchema = z.enum([
+  'SPY', 'XLF', 'XLE', 'XLK', 'XLV', 'XLI', 'XLB', 'XLY', 'XLP', 'XLU', 'XLRE', 'XLC',
+  'URTH', 'EFA', 'EWJ', 'EWG', 'EWU', 'EWZ', 'EWT', 'INDA', 'FXI', 'EWC', 'EWA',
+]);
+export const rotationQuery = z.object({
+  tickers: z.string().min(1),
+  benchmark: rotationTickerSchema,
+  mode: marketModeSchema.optional(),
+});
 const listId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const listName = z.string().trim().min(1).max(60);
-export const searchQuery = z.object({ q: z.string().trim().min(1).max(80), mode: z.enum(['market', 'yahoo', 'sample']).optional() });
+export const searchQuery = z.object({ q: z.string().trim().min(1).max(80), mode: marketModeSchema.optional() });
 export const stockQuery = z.object({
-  mode: z.enum(['market', 'yahoo', 'sample']).optional(),
+  mode: marketModeSchema.optional(),
   interval: z.enum(['15m', '1h', '1d', '1w', '1m', '15min', '1hour', '1day', '1week', '1month']).optional(),
 });
 export const symbolParams = z.object({ symbol: symbolSchema });
@@ -47,6 +59,18 @@ const earningsEventSchema = z.object({
 export const earningsSchema = z.object({
   source: z.enum(['Yahoo Finance', 'Sample data']), events: z.array(earningsEventSchema),
 });
+export const marketSchema = z.object({
+  source: provider, watchlist: z.array(z.string()),
+});
+const rotationPointSchema = z.object({ date: z.string(), rsRatio: z.number(), rsMomentum: z.number() });
+export const rotationSchema = z.object({
+  data: z.array(priceSourceSchema.extend({
+    ticker: z.string(), data: z.array(rotationPointSchema),
+  })),
+  benchmarkSource: priceSourceSchema,
+  missing: z.array(z.string()),
+});
+export const resultsSchema = z.object({ instruments: z.array(instrumentSchema), limited: z.boolean().optional() });
 
 export type Instrument = z.infer<typeof instrumentSchema>;
 export type Workspace = z.infer<typeof workspaceSchema>;

@@ -3,7 +3,9 @@ import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { createServer } from 'vite';
 import { buildApp } from '../apps/api/app';
+import { webRoot } from '../apps/api/config';
 import { WATCHLIST } from '../apps/api/market';
 import { StockStore, type Listing } from '../apps/api/stock-store';
 import type { Bar } from '../apps/api/market';
@@ -174,6 +176,45 @@ test('an existing SQLite workspace keeps watchlists, selections, and price histo
       assert.equal(second.json().lists[1].name, 'Funds');
     });
   } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('the development proxy keeps local Host and Origin checks', async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'stock-proxy-'));
+  const database = path.join(directory, 'workspace.sqlite');
+  const browserPort = 34567;
+  const app = await buildApp({ ...config(database), port: browserPort });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const address = app.server.address();
+  if (!address || typeof address === 'string') throw new Error('API did not bind.');
+  process.env.PORT = String(browserPort);
+  process.env.API_PORT = String(address.port);
+  const vite = await createServer({
+    configFile: path.join(webRoot, 'vite.config.ts'),
+    root: webRoot,
+    server: { port: browserPort, strictPort: true },
+  });
+  try {
+    await vite.listen();
+    const local = await fetch(`http://127.0.0.1:${browserPort}/api/v1/workspace`);
+    assert.equal(local.status, 200);
+    assert.equal((await local.json() as { selected?: { symbol: string } }).selected?.symbol, 'AAPL');
+
+    const cross = await fetch(`http://127.0.0.1:${browserPort}/api/v1/workspace`, {
+      method: 'POST',
+      headers: {
+        Origin: 'http://evil.example',
+        'Content-Type': 'application/json',
+        'Sec-Fetch-Site': 'cross-site',
+      },
+      body: JSON.stringify({ action: 'create', name: 'Remote' }),
+    });
+    assert.equal(cross.status, 403);
+    assert.deepEqual(await cross.json(), { error: 'Use the local app to change watchlists.' });
+  } finally {
+    await vite.close();
+    await app.close();
     rmSync(directory, { recursive: true, force: true });
   }
 });

@@ -32,7 +32,7 @@ On the Stock Intelligence tab, search by ticker or company name. Open a result t
 
 The app stores watchlists, saved symbols, selections, and fetched prices in `.stock-analyzer/workspace.sqlite`. The directory is ignored by Git. Set `STOCK_DATABASE_PATH` in `.env` to use a different file in a private directory. To back up or restore the database, stop the app and copy the containing directory, including any SQLite sidecar files.
 
-The versioned stock API has an [OpenAPI document](http://127.0.0.1:3000/api/v1/openapi.json). Use the port configured for your app.
+The stock API has an [OpenAPI document](http://127.0.0.1:3000/api/v1/openapi.json). Use the port configured for your app.
 
 ## Market data and accounts
 

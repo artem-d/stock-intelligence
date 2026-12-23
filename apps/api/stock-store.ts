@@ -1,9 +1,9 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { Instrument, Workspace, WorkspaceChange } from '../../contracts/stock-contracts';
-import type { LiveProvider } from '../../contracts/market-mode';
-import { historyLimit, type Bar, type Interval } from './market';
+import type { Instrument, Workspace, WorkspaceChange } from '../../contracts/stock-contracts.js';
+import type { LiveProvider } from '../../contracts/market-mode.js';
+import { historyLimit, type Bar, type Interval } from './market.js';
 
 export type Listing = Instrument & { yahoo: string; twelve: string; mic: string };
 

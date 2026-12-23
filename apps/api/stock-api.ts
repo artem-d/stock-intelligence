@@ -1,67 +1,17 @@
-import { OpenAPIRegistry, OpenApiGeneratorV31, extendZodWithOpenApi } from '@asteasolutions/zod-to-openapi';
-import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
-import { z } from 'zod';
-import { marketMode } from '../../contracts/market-mode';
-import { intervalFromQuery } from './market';
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import type { FastifyRequest } from 'fastify';
+import { marketMode } from '../../contracts/market-mode.js';
+import { intervalFromQuery } from './market.js';
 import {
-  changeSchema, earningsSchema, forecastSchema, instrumentSchema, searchQuery, stockQuery,
-  stockSchema, symbolParams, workspaceSchema,
-} from '../../contracts/stock-contracts';
-import { type StockStore } from './stock-store';
-import { StockDataService, publicListing } from './stock-data';
-import { ForecastBusyError, runForecast, stockIndicators } from './stocks';
-
-const errorSchema = z.object({ error: z.string() });
-const resultsSchema = z.object({ instruments: z.array(instrumentSchema), limited: z.boolean().optional() });
-
-function apiDocument() {
-  extendZodWithOpenApi(z);
-  const registry = new OpenAPIRegistry();
-  const json = (schema: z.ZodType) => ({ 'application/json': { schema } });
-  registry.registerPath({ method: 'get', path: '/workspace', responses: {
-    200: { description: 'Saved watchlists and selection', content: json(workspaceSchema) },
-  } });
-  registry.registerPath({ method: 'post', path: '/workspace', request: { query: stockQuery, body: { required: true, content: json(changeSchema) } },
-    responses: {
-      200: { description: 'Updated watchlists and selection', content: json(workspaceSchema) },
-      400: { description: 'Invalid action', content: json(errorSchema) },
-      403: { description: 'Request must originate from the local app', content: json(errorSchema) },
-      404: { description: 'Unknown instrument or watchlist', content: json(errorSchema) },
-      415: { description: 'JSON required', content: json(errorSchema) },
-      413: { description: 'Action payload is too large', content: json(errorSchema) },
-      502: { description: 'Instrument search unavailable', content: json(errorSchema) },
-    },
-  });
-  registry.registerPath({ method: 'get', path: '/instruments', request: { query: searchQuery }, responses: {
-    200: { description: 'Matching U.S. stocks and ETFs', content: json(resultsSchema) },
-    400: { description: 'Invalid search query', content: json(errorSchema) },
-  } });
-  for (const [suffix, schema] of [['', stockSchema], ['/forecast', forecastSchema]] as const) {
-    registry.registerPath({ method: 'get', path: '/stocks/{symbol}' + suffix, request: { params: symbolParams, query: stockQuery },
-      responses: {
-        200: { description: suffix ? 'Next-session forecast' : 'Price history for the selected interval', content: json(schema) },
-        400: { description: 'Invalid symbol or query', content: json(errorSchema) },
-        404: { description: 'Unknown instrument', content: json(errorSchema) },
-        502: { description: 'Price or search provider unavailable', content: json(errorSchema) },
-        ...(suffix ? {
-          429: { description: 'Forecast already running', content: json(errorSchema) },
-          503: { description: 'Forecast unavailable', content: json(errorSchema) },
-        } : {}),
-      },
-    });
-  }
-  registry.registerPath({ method: 'get', path: '/stocks/{symbol}/earnings', request: { params: symbolParams, query: stockQuery },
-    responses: {
-      200: { description: 'Historical earnings release dates and reported EPS when available', content: json(earningsSchema) },
-      400: { description: 'Invalid symbol or query', content: json(errorSchema) },
-      404: { description: 'Unknown instrument', content: json(errorSchema) },
-      502: { description: 'Earnings provider unavailable', content: json(errorSchema) },
-    },
-  });
-  return new OpenApiGeneratorV31(registry.definitions).generateDocument({
-    openapi: '3.1.0', info: { title: 'Stock Analyzer', version: '1.0.0' }, servers: [{ url: '/api/v1' }],
-  });
-}
+  changeSchema, earningsSchema, errorSchema, forecastSchema, marketSchema,
+  resultsSchema, rotationQuery, rotationSchema, searchQuery, stockQuery, stockSchema,
+  symbolParams, workspaceSchema,
+} from '../../contracts/stock-contracts.js';
+import { type StockStore } from './stock-store.js';
+import { StockDataService, publicListing } from './stock-data.js';
+import { getBars, ROTATION_TICKERS, sourceName, WATCHLIST, type MarketConfig } from './market.js';
+import { rotationTrail } from './rotation.js';
+import { ForecastBusyError, runForecast, stockIndicators } from './stocks.js';
 
 function header(request: FastifyRequest, name: string) {
   const value = request.headers[name];
@@ -80,47 +30,55 @@ function isJson(request: FastifyRequest) {
   return type === 'application/json';
 }
 
-export const stockApi: FastifyPluginAsync<{ store: StockStore; data: StockDataService }> = async (api, { store, data }) => {
-  const document = apiDocument();
-  api.get('/openapi.json', () => document);
-  api.get('/workspace', () => store.workspace());
+const errors = {
+  400: errorSchema, 403: errorSchema, 404: errorSchema, 413: errorSchema, 415: errorSchema,
+  429: errorSchema, 502: errorSchema, 503: errorSchema,
+};
+
+export const stockApi: FastifyPluginAsyncZod<{
+  store: StockStore; data: StockDataService; market: MarketConfig; python: string;
+}> = async (api, { store, data, market, python }) => {
+  api.get('/openapi.json', { schema: { hide: true } }, () => api.swagger());
+  api.get('/market', { schema: { response: { 200: marketSchema } } }, () => ({
+    source: sourceName(market), watchlist: WATCHLIST,
+  }));
+  api.get('/workspace', { schema: { response: { 200: workspaceSchema } } }, () => store.workspace());
   api.post('/workspace', {
     bodyLimit: 8 * 1024,
+    schema: {
+      querystring: stockQuery, body: changeSchema,
+      response: { 200: workspaceSchema, ...errors },
+    },
   }, async (request, reply) => {
     if (!isLocalWrite(request)) return reply.code(403).send({ error: 'Use the local app to change watchlists.' });
     if (!isJson(request)) return reply.code(415).send({ error: 'Send a JSON workspace action.' });
-    const change = changeSchema.safeParse(request.body);
-    const query = stockQuery.safeParse(request.query);
-    if (!change.success || !query.success) return reply.code(400).send({ error: 'Invalid workspace action.' });
+    const change = request.body;
+    const query = request.query;
     let listing;
-    if (change.data.action === 'open' || change.data.action === 'add') {
-      // A symbol is validated by the server, including results found online. Sample mode uses saved instruments only.
+    if (change.action === 'open' || change.action === 'add') {
       try {
-        listing = await data.resolve(change.data.symbol, marketMode(query.data.mode));
+        listing = await data.resolve(change.symbol, marketMode(query.mode));
       } catch {
         return reply.code(502).send({ error: 'Instrument search is temporarily unavailable.' });
       }
       if (!listing) return reply.code(404).send({ error: 'Unknown U.S. stock or ETF.' });
-      change.data.symbol = listing.symbol;
+      change.symbol = listing.symbol;
     }
-    const result = store.apply(change.data, listing);
+    const result = store.apply(change, listing);
     if (!result) return reply.code(404).send({ error: 'Watchlist no longer exists.' });
     return result;
   });
 
-  api.get('/instruments', async (request, reply) => {
-    const query = searchQuery.safeParse(request.query);
-    if (!query.success) return reply.code(400).send({ error: 'Enter a ticker or company name up to 80 characters.' });
-    return data.search(query.data.q, marketMode(query.data.mode));
-  });
+  api.get('/instruments', {
+    schema: { querystring: searchQuery, response: { 200: resultsSchema, 400: errorSchema } },
+  }, async (request) => data.search(request.query.q, marketMode(request.query.mode)));
 
-  api.get('/stocks/:symbol/earnings', async (request, reply) => {
-    const params = symbolParams.safeParse(request.params);
-    const query = stockQuery.safeParse(request.query);
-    if (!params.success || !query.success) return reply.code(400).send({ error: 'Invalid symbol or data source.' });
-    const mode = marketMode(query.data.mode);
+  api.get('/stocks/:symbol/earnings', {
+    schema: { params: symbolParams, querystring: stockQuery, response: { 200: earningsSchema, ...errors } },
+  }, async (request, reply) => {
+    const mode = marketMode(request.query.mode);
     try {
-      const listing = await data.resolve(params.data.symbol, mode);
+      const listing = await data.resolve(request.params.symbol, mode);
       if (!listing) return reply.code(404).send({ error: 'Unknown U.S. stock or ETF.' });
       return data.earnings(listing, mode);
     } catch {
@@ -129,15 +87,17 @@ export const stockApi: FastifyPluginAsync<{ store: StockStore; data: StockDataSe
   });
 
   for (const forecast of [false, true]) {
-    api.get('/stocks/:symbol' + (forecast ? '/forecast' : ''), async (request, reply) => {
-      const params = symbolParams.safeParse(request.params);
-      const query = stockQuery.safeParse(request.query);
-      if (!params.success || !query.success) return reply.code(400).send({ error: 'Invalid symbol or data source.' });
-      const mode = marketMode(query.data.mode);
-      const interval = forecast ? '1day' : intervalFromQuery(query.data.interval);
+    api.get('/stocks/:symbol' + (forecast ? '/forecast' : ''), {
+      schema: {
+        params: symbolParams, querystring: stockQuery,
+        response: { 200: forecast ? forecastSchema : stockSchema, ...errors },
+      },
+    }, async (request, reply) => {
+      const mode = marketMode(request.query.mode);
+      const interval = forecast ? '1day' : intervalFromQuery(request.query.interval);
       let listing;
       try {
-        listing = await data.resolve(params.data.symbol, mode);
+        listing = await data.resolve(request.params.symbol, mode);
       } catch {
         return reply.code(502).send({ error: 'Instrument search is temporarily unavailable.' });
       }
@@ -154,18 +114,47 @@ export const stockApi: FastifyPluginAsync<{ store: StockStore; data: StockDataSe
       const recent = bars.slice(interval === '15min' ? -bars.length : interval === '1hour' || interval === '1day' ? -252 : interval === '1week' ? -52 : -12);
       if (forecast) {
         try {
-          return { ...await runForecast(stockIndicators(bars.slice(-252))), ...source };
+          return { ...await runForecast(python, stockIndicators(bars.slice(-252))), ...source };
         } catch (error) {
           if (error instanceof ForecastBusyError) return reply.code(429).send({ error: error.message });
           return reply.code(503).send({ error: 'Forecast unavailable. Run uv sync --locked to install the model dependencies.' });
         }
       }
       return {
-        ...source, instrument: publicListing(listing), bars, currency: 'USD',
+        ...source, instrument: publicListing(listing), bars, currency: 'USD' as const,
         high: Math.max(...recent.map(bar => bar.high)), low: Math.min(...recent.map(bar => bar.low)),
         average: recent.reduce((sum, bar) => sum + bar.close, 0) / recent.length,
         atr14: stockIndicators(recent).at(-1)!.atr14,
       };
     });
   }
+
+  api.get('/rrg-data', {
+    schema: { querystring: rotationQuery, response: { 200: rotationSchema, 400: errorSchema, 502: errorSchema } },
+  }, async (request, reply) => {
+    const tickers = [...new Set(request.query.tickers.split(','))];
+    const benchmark = request.query.benchmark;
+    const mode = marketMode(request.query.mode);
+    if (!tickers.length || tickers.length > 11 || tickers.some(ticker => !ROTATION_TICKERS.includes(ticker))) {
+      return reply.code(400).send({ error: 'Choose a supported rotation dataset.' });
+    }
+    const series = await Promise.allSettled([
+      getBars(market, benchmark, '1week', mode),
+      ...tickers.map(ticker => getBars(market, ticker, '1week', mode)),
+    ]);
+    const [benchmarkResult, ...assets] = series;
+    if (benchmarkResult.status === 'rejected') {
+      return reply.code(502).send({ error: benchmarkResult.reason.message });
+    }
+    const { bars: benchmarkBars, ...benchmarkSource } = benchmarkResult.value;
+    const rows = assets.flatMap((result, index) => {
+      if (result.status === 'rejected') return [];
+      const { bars, ...priceSource } = result.value;
+      const trail = rotationTrail(bars, benchmarkBars);
+      return trail.length ? [{ ticker: tickers[index], data: trail, ...priceSource }] : [];
+    });
+    if (!rows.length) return reply.code(502).send({ error: 'Insufficient weekly prices to calculate rotation.' });
+    const plotted = new Set(rows.map(item => item.ticker));
+    return { data: rows, benchmarkSource, missing: tickers.filter(ticker => !plotted.has(ticker)) };
+  });
 };
