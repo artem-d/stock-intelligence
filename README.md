@@ -2,25 +2,37 @@
 
 One local web app with three dashboards.
 
+See the [build plan](specs/BUILD_PLAN.md) for upcoming features and chart references.
+
 | Tab | What it shows | Data |
 | --- | --- | --- |
-| Stock Intelligence | U.S. stock watchlist, daily closing prices in USD, a 7-session moving average, 14-session ATR, 52-week statistics, and an optional next-session XGBoost forecast | Daily stock prices |
+| Stock Intelligence | U.S. stock and ETF search, multiple watchlists, interactive daily charts and studies, 52-week statistics, and an optional next-session XGBoost forecast | Daily stock prices |
 | Rotation Graphs | Weekly relative strength and momentum for U.S. sector ETFs against SPY, or U.S.-listed country ETFs against URTH | Weekly ETF prices |
 | Sector Dashboard | Manufacturing industry rankings, a matrix, and a heat map | ISM data bundled through February 2026, plus optional TradingView previews |
 
 ## Run locally
 
-Use Node.js 22.12+ and npm. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) if you want the Python forecast.
+Use Node.js 26.15.1 LTS, pinned in `.node-version`. The npm lockfile is maintained with npm 12.2.3. For the optional forecast, install [uv](https://docs.astral.sh/uv/getting-started/installation/). It can install the Python 3.15.3 interpreter pinned in `.python-version`.
 
 ```bash
 npm ci
-uv sync --python 3.12  # Optional, for the XGBoost forecast
+uv sync --locked  # Optional, for the XGBoost forecast
 npm run dev
 ```
+
+The forecast uses `xgboost-cpu` on 64-bit Intel/AMD and ARM Linux and Windows, with the standard XGBoost package on other platforms.
 
 Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Use the navigation bar to switch dashboards. Choose **Sample data** in the data source selector for synthetic price histories that work offline. The app labels sample prices in both market dashboards. Sector rankings always use the bundled snapshot, and TradingView chart previews require an internet connection.
 
 To run the production build locally, use `npm run build` followed by `npm start`. Both modes serve the UI and API on the same localhost port. Set `PORT` in `.env` to change it.
+
+## Watchlists and local data
+
+On the Stock Intelligence tab, search by ticker or company name. Open a result to view its chart or use its plus button to add it to a list. Use **New list** to create additional watchlists. The chart supports candles and line views, range presets, pan and zoom, and SMA, EMA, Bollinger Bands, RSI, and MACD.
+
+The app stores watchlists, saved symbols, selections, and fetched daily prices in `.stock-analyzer/workspace.sqlite`. The directory is ignored by Git. Set `STOCK_DATABASE_PATH` in `.env` to use a different file in a private directory. To back up or restore the database, stop the app and copy the containing directory, including any SQLite sidecar files.
+
+The versioned stock API has an [OpenAPI document](http://127.0.0.1:3000/api/v1/openapi.json). Use the port configured for your app.
 
 ## Market data and accounts
 
@@ -28,14 +40,10 @@ To run the production build locally, use `npm run build` followed by `npm start`
 
 Copy `.env.example` to `.env` and set `TWELVE_DATA_API_KEY` locally. Set `TWELVE_DATA_CREDITS_PER_MINUTE=55` for Grow and restart the app. The key is read on the server. The [individual plans](https://twelvedata.com/pricing) cover personal or internal use, and public display has separate licensing.
 
-**Yahoo Finance** uses the unofficial [yahoo-finance2](https://github.com/gadicc/yahoo-finance2) Node client and needs no Yahoo account. It is available in the preferred data source selector and is the default when no Twelve Data key is set.
+**Yahoo Finance** uses the unofficial [yahoo-finance2](https://github.com/gadicc/yahoo-finance2) Node client and needs no Yahoo account. It supplies live symbol search and is the default price source when no Twelve Data key is set. Saved and seeded symbols are searchable offline.
 
-If the selected provider fails to load usable prices, the server tries the other configured provider for that symbol. The stock chart, forecast, and rotation graph show when they use fallback prices. Sample data can be selected explicitly and runs offline.
+If the selected provider fails to load usable prices, the server tries the other configured provider for that symbol. The stock chart, forecast, and rotation graph show when they use fallback prices. If price providers are unavailable, the stock chart can show previously saved prices with their source and latest session date. Sample mode runs offline with synthetic prices.
 
 The sector tab needs no market API account for its bundled [ISM Manufacturing PMI](https://www.ismworld.org/supply-management-news-and-reports/reports/rob-report-calendar) snapshot. The rankings update when the bundled data is updated. The tab's [free TradingView previews](https://www.tradingview.com/widget/) load separately. No Gemini key or brokerage account is required to run the app.
 
-## Source projects
-
-- [stock-intelligence-dashboard](https://github.com/artem-d/stock-intelligence-dashboard) (`0f20e8e`), by Aarush Kothari, supplied the indicators and XGBoost approach. The integrated app fetches one symbol at a time and trains on demand.
-- [Test-InvestApp](https://github.com/artem-d/Test-InvestApp) (`9fc4353`) supplied the D3 rotation graph and weekly benchmark calculations.
-- [Test-InvestSectorDashboard](https://github.com/artem-d/Test-InvestSectorDashboard) (`490844a`) supplied the ISM ranking data, momentum calculations, matrix, heat map, and instrument previews.
+The stock price chart uses [TradingView Lightweight Charts](https://www.tradingview.com/). Copyright (с) 2025 TradingView, Inc. https://www.tradingview.com/

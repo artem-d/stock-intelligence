@@ -2,7 +2,10 @@ import YahooFinance from 'yahoo-finance2';
 import type { LiveProvider, MarketMode, PriceSource } from '../market-mode';
 
 export type Interval = '1day' | '1week';
-export type Bar = { date: string; open: number; high: number; low: number; close: number };
+export type Bar = { date: string; open: number; high: number; low: number; close: number; volume: number | null };
+
+export const stockHistoryLimit = 500;
+export const stockPriceFreshness = 60_000;
 
 export const WATCHLIST = [
   'AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL', 'META', 'TSLA', 'JPM', 'V', 'LLY', 'XOM', 'COST',
@@ -20,20 +23,34 @@ export const ROTATION_TICKERS = [
   'URTH', 'EFA', 'EWJ', 'EWG', 'EWU', 'EWZ', 'EWT', 'INDA', 'FXI', 'EWC', 'EWA',
 ];
 
-const yahoo = new YahooFinance({ suppressNotices: ['yahooSurvey'] });
+export const yahoo = new YahooFinance({ suppressNotices: ['yahooSurvey'] });
+const marketMics = new Map([
+  ['NMS', 'XNGS'], ['NGM', 'XNMS'], ['NCM', 'XNCM'], ['NYQ', 'XNYS'],
+  ['ASE', 'XASE'], ['PCX', 'ARCX'], ['BTS', 'BATS'], ['BZX', 'BATS'],
+]);
+
+export function usMarketMic(exchange: string) {
+  return marketMics.get(exchange);
+}
+
 const cache = new Map<string, { expires: number; result: Promise<Bar[]> }>();
 const minute = 60_000;
 const credits: number[] = [];
+let marketConfig: { twelveDataKey?: string; credits: number } = { credits: 8 };
 
-export function sourceName(): LiveProvider {
-  return process.env.TWELVE_DATA_API_KEY ? 'Twelve Data' : 'Yahoo Finance';
+export function configureMarket(config: typeof marketConfig) {
+  marketConfig = config;
 }
 
-function sampleBars(symbol: string, interval: Interval): Bar[] {
+export function sourceName(): LiveProvider {
+  return marketConfig.twelveDataKey ? 'Twelve Data' : 'Yahoo Finance';
+}
+
+export function sampleBars(symbol: string, interval: Interval, extended = false): Bar[] {
   const seed = [...symbol].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0, 0);
   const date = new Date(Date.UTC(2026, 1, 27));
   const result: Bar[] = [];
-  const count = interval === '1day' ? 252 : 104;
+  const count = interval === '1day' ? (extended ? stockHistoryLimit : 252) : 104;
   while (result.length < count) {
     const index = count - result.length;
     const base = (symbol.endsWith('.NS') ? 400 : 90) + seed % 140;
@@ -43,6 +60,7 @@ function sampleBars(symbol: string, interval: Interval): Bar[] {
     result.push({
       date: date.toISOString().slice(0, 10), open, close,
       high: Math.max(open, close) * 1.012, low: Math.min(open, close) * 0.989,
+      volume: extended ? Math.round(700_000 + (seed % 200) * 10_000 + 950_000 * Math.sin(index * 0.67) ** 2) : null,
     });
     if (interval === '1week') {
       date.setUTCDate(date.getUTCDate() - 7);
@@ -55,8 +73,7 @@ function sampleBars(symbol: string, interval: Interval): Bar[] {
 }
 
 async function takeTwelveDataCredit() {
-  const limit = Number(process.env.TWELVE_DATA_CREDITS_PER_MINUTE ?? '8');
-  if (!Number.isInteger(limit) || limit < 1) throw new Error('Set a positive credit limit in .env.');
+  const limit = marketConfig.credits;
   while (true) {
     const now = Date.now();
     while (credits.length && credits[0] + minute <= now) credits.shift();
@@ -68,52 +85,69 @@ async function takeTwelveDataCredit() {
   }
 }
 
-async function twelveDataBars(symbol: string, interval: Interval, key: string): Promise<Bar[]> {
-  const params = new URLSearchParams({ symbol, interval, outputsize: interval === '1day' ? '252' : '104' });
+async function twelveDataBars(symbol: string, interval: Interval, key: string, extended: boolean, mic?: string): Promise<Bar[]> {
+  const count = interval === '1day' ? (extended ? stockHistoryLimit : 252) : 104;
+  const params = new URLSearchParams({ symbol, interval, outputsize: String(count) });
   if (symbol.endsWith('.NS')) {
     params.set('symbol', symbol.slice(0, -3));
     params.set('mic_code', 'XNSE');
   }
+  if (mic) params.set('mic_code', mic);
   await takeTwelveDataCredit();
   const response = await fetch('https://api.twelvedata.com/time_series?' + params, {
     headers: { Authorization: 'apikey ' + key },
     signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) throw new Error('Twelve Data returned HTTP ' + response.status);
-  const payload: { values?: { datetime: string; open: string; high: string; low: string; close: string }[] } =
-    await response.json();
+  const payload: {
+    meta?: { symbol?: string; currency?: string; mic_code?: string };
+    values?: { datetime: string; open: string; high: string; low: string; close: string; volume?: string }[];
+  } = await response.json();
+  if (mic && (payload.meta?.symbol !== symbol || payload.meta.currency !== 'USD' || payload.meta.mic_code !== mic)) {
+    throw new Error('Twelve Data did not confirm the requested U.S. listing.');
+  }
   return (payload.values ?? []).map(row => ({
     date: row.datetime.slice(0, 10), open: Number(row.open), high: Number(row.high),
-    low: Number(row.low), close: Number(row.close),
+    low: Number(row.low), close: Number(row.close), volume: normalizeVolume(row.volume),
   }));
 }
 
-async function yahooBars(symbol: string, interval: Interval): Promise<Bar[]> {
+function normalizeVolume(value: string | number | null | undefined) {
+  const number = value == null || value === '' ? NaN : Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : null;
+}
+
+async function yahooBars(symbol: string, interval: Interval, extended: boolean, mic?: string): Promise<Bar[]> {
   const start = new Date();
-  start.setUTCFullYear(start.getUTCFullYear() - (interval === '1day' ? 1 : 2));
+  start.setUTCFullYear(start.getUTCFullYear() - (interval === '1day' && !extended ? 1 : 2));
   const result = await yahoo.chart(symbol, {
     period1: start, interval: interval === '1day' ? '1d' : '1wk',
   }, { fetchOptions: { signal: AbortSignal.timeout(15_000) } });
-  return result.quotes.flatMap(({ date, open, high, low, close }) => {
+  if (mic && (result.meta.symbol !== symbol || result.meta.currency !== 'USD' || usMarketMic(result.meta.exchangeName) !== mic)) {
+    throw new Error('Yahoo Finance did not confirm the requested U.S. listing.');
+  }
+  return result.quotes.flatMap(({ date, open, high, low, close, volume }) => {
     if (open == null || high == null || low == null || close == null) return [];
     const exchangeDate = new Intl.DateTimeFormat('en-CA', {
       timeZone: result.meta.exchangeTimezoneName, year: 'numeric', month: '2-digit', day: '2-digit',
     }).format(date);
-    return [{ date: exchangeDate, open, high, low, close }];
-  });
+    return [{ date: exchangeDate, open, high, low, close, volume: normalizeVolume(volume) }];
+  }).slice(extended ? -stockHistoryLimit : 0);
 }
 
-function providerBars(source: LiveProvider, symbol: string, interval: Interval, key?: string): Promise<Bar[]> {
-  const cacheKey = [source, symbol, interval].join(':');
+export function providerBars(source: LiveProvider, symbol: string, interval: Interval, extended = false, mic?: string): Promise<Bar[]> {
+  const key = marketConfig.twelveDataKey;
+  const cacheKey = [source, symbol, interval, extended, mic].join(':');
   const found = cache.get(cacheKey);
   if (found && found.expires > Date.now()) return found.result;
   if (source === 'Twelve Data' && !key) return Promise.reject(new Error('Twelve Data requires an API key.'));
-  const request = source === 'Twelve Data' && key ? twelveDataBars(symbol, interval, key) : yahooBars(symbol, interval);
+  const request = source === 'Twelve Data' && key
+    ? twelveDataBars(symbol, interval, key, extended, mic) : yahooBars(symbol, interval, extended, mic);
   const result = request
     .then(rows => {
       const bars = rows.filter(row => /^\d{4}-\d{2}-\d{2}$/.test(row.date) &&
         [row.open, row.high, row.low, row.close].every(value => Number.isFinite(value) && value > 0));
-      if (bars.length < (interval === '1day' ? 30 : 19)) throw new Error('Insufficient valid price bars');
+      if (bars.length < (extended ? 1 : interval === '1day' ? 30 : 19)) throw new Error('Insufficient valid price bars');
       return bars.sort((a, b) => a.date.localeCompare(b.date));
     })
     .catch(error => {
@@ -121,21 +155,21 @@ function providerBars(source: LiveProvider, symbol: string, interval: Interval, 
       console.warn(source, symbol, error instanceof Error ? error.name : 'Request failed');
       throw new Error(source + ' could not load ' + symbol + '.', { cause: error });
     });
-  cache.set(cacheKey, { expires: Date.now() + 15 * minute, result });
+  cache.set(cacheKey, { expires: Date.now() + (extended ? stockPriceFreshness : 15 * minute), result });
   return result;
 }
 
 export async function getBars(symbol: string, interval: Interval, mode: MarketMode): Promise<PriceSource & { bars: Bar[] }> {
   if (mode === 'sample') return { source: 'Sample data', bars: sampleBars(symbol, interval) };
-  const key = process.env.TWELVE_DATA_API_KEY;
+  const key = marketConfig.twelveDataKey;
   const primary = mode === 'yahoo' ? 'Yahoo Finance' : sourceName();
   try {
-    return { source: primary, bars: await providerBars(primary, symbol, interval, key) };
+    return { source: primary, bars: await providerBars(primary, symbol, interval) };
   } catch (error) {
     if (!key) throw error;
     const backup = primary === 'Twelve Data' ? 'Yahoo Finance' : 'Twelve Data';
     try {
-      return { source: backup, fallbackFrom: primary, bars: await providerBars(backup, symbol, interval, key) };
+      return { source: backup, fallbackFrom: primary, bars: await providerBars(backup, symbol, interval) };
     } catch (backupError) {
       throw new Error(`${primary} and ${backup} could not load ${symbol}.`, { cause: backupError });
     }

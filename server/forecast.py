@@ -7,13 +7,17 @@ try:
     from xgboost import XGBClassifier
 except (ImportError, OSError) as error:
     print(error, file=sys.stderr)
-    print(json.dumps({"error": "Forecast dependencies unavailable. Run uv sync --python 3.12."}))
+    print(json.dumps({"error": "Forecast dependencies unavailable. Run uv sync --locked."}))
     sys.exit(0)
 
 rows = json.load(sys.stdin)
+if len(rows) < 50:
+    print(json.dumps({"error": "Insufficient price history to train the forecast."}))
+    sys.exit(0)
+
 features = np.array([[row["close"], row["dailyReturn"], row["ma7"], row["atr14"]] for row in rows])
 labels = (features[1:, 0] > features[:-1, 0]).astype(int)
-if len(rows) < 50 or len(np.unique(labels)) < 2:
+if len(np.unique(labels)) < 2:
     print(json.dumps({"error": "Insufficient price history to train the forecast."}))
     sys.exit(0)
 

@@ -3,16 +3,22 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "engines": { "node": ">=22.12.0" },
+  "packageManager": "npm@12.2.3",
+  "engines": {
+    "node": ">=26.15.1"
+  },
   "scripts": {
     "dev": "tsx server/index.ts",
     "build": "tsc --noEmit && vite build",
-    "start": "tsx server/index.ts --production"
+    "start": "tsx server/index.ts --production",
+    "verify:phase1": "node --import tsx verification/phase1.test.ts"
   },
   "dependencies": {
+    "@asteasolutions/zod-to-openapi": "^9.3.0",
     "clsx": "^2.1.1",
     "d3": "^7.9.0",
     "express": "^5.3.0",
+    "lightweight-charts": "^5.4.0",
     "lucide-react": "^1.96.0",
     "motion": "^15.0.3",
     "react": "^19.0.0",
@@ -22,13 +28,14 @@
     "recharts": "^3.8.0",
     "tailwind-merge": "^3.5.0",
     "tsx": "^4.21.0",
-    "yahoo-finance2": "^4.0.0"
+    "yahoo-finance2": "^4.0.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.14",
     "@types/d3": "^7.4.3",
     "@types/express": "^5.0.6",
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.4.0",
