@@ -11,9 +11,13 @@ except (ImportError, OSError) as error:
     sys.exit(0)
 
 rows = json.load(sys.stdin)
+if len(rows) < 50:
+    print(json.dumps({"error": "Insufficient price history to train the forecast."}))
+    sys.exit(0)
+
 features = np.array([[row["close"], row["dailyReturn"], row["ma7"], row["atr14"]] for row in rows])
 labels = (features[1:, 0] > features[:-1, 0]).astype(int)
-if len(rows) < 50 or len(np.unique(labels)) < 2:
+if len(np.unique(labels)) < 2:
     print(json.dumps({"error": "Insufficient price history to train the forecast."}))
     sys.exit(0)
 

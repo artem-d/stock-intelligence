@@ -21,7 +21,7 @@ function activePage() {
 function App() {
   const [page, setPage] = useState(activePage);
   const [mode, setMode] = useState(() => marketMode(localStorage.getItem('market-mode')));
-  const [market, setMarket] = useState<{ source: string; watchlist: string[] }>();
+  const [market, setMarket] = useState<{ source: string }>();
   const [error, setError] = useState('');
   const selectorMode = mode === 'market' && market?.source === 'Yahoo Finance' ? 'yahoo' : mode;
 
@@ -82,7 +82,7 @@ function App() {
         </p>
       )}
       <Suspense fallback={<p role="status" className="p-6 text-sm text-[#a2b4aa]">Loading dashboard…</p>}>
-        {page === 'stocks' && <Stocks market={market} mode={mode} error={error} />}
+        {page === 'stocks' && <Stocks mode={mode} error={error} />}
         {page === 'rotation' && <Rotation mode={mode} />}
         {page === 'sectors' && <Sectors />}
       </Suspense>

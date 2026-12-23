@@ -1,0 +1,30 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { loadEnvFile } from 'node:process';
+
+function integer(value: string | undefined, name: string, fallback: number, max: number) {
+  if (value === undefined) return fallback;
+  const number = Number(value);
+  if (!Number.isSafeInteger(number) || number < 1 || number > max) {
+    throw new Error(`${name} must be an integer between 1 and ${max}.`);
+  }
+  return number;
+}
+
+export function readConfig() {
+  if (existsSync('.env')) loadEnvFile('.env');
+  const env = process.env;
+  if (env.STOCK_DATABASE_PATH !== undefined && !env.STOCK_DATABASE_PATH.trim()) {
+    throw new Error('STOCK_DATABASE_PATH must be a nonempty file path.');
+  }
+  if (env.FORECAST_PYTHON !== undefined && !env.FORECAST_PYTHON.trim()) {
+    throw new Error('FORECAST_PYTHON must be a nonempty executable name or path.');
+  }
+  return {
+    port: integer(env.PORT, 'PORT', 3000, 65535),
+    database: path.resolve(env.STOCK_DATABASE_PATH ?? '.stock-analyzer/workspace.sqlite'),
+    credits: integer(env.TWELVE_DATA_CREDITS_PER_MINUTE, 'TWELVE_DATA_CREDITS_PER_MINUTE', 8, Number.MAX_SAFE_INTEGER),
+    twelveDataKey: env.TWELVE_DATA_API_KEY?.trim(),
+    python: env.FORECAST_PYTHON ?? path.resolve('.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'),
+  };
+}

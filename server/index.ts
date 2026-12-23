@@ -1,19 +1,32 @@
 import { existsSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
-import { loadEnvFile } from 'node:process';
 import path from 'node:path';
 import express from 'express';
 import { marketMode } from '../market-mode';
-import { getBars, ROTATION_TICKERS, sourceName, STOCK_SYMBOLS, WATCHLIST } from './market';
+import { configureMarket, getBars, ROTATION_TICKERS, sourceName, STOCK_SYMBOLS, WATCHLIST } from './market';
 import { rotationTrail } from './rotation';
-import { runForecast, stockIndicators } from './stocks';
+import { configureForecast, ForecastBusyError, runForecast, stockIndicators } from './stocks';
+import { readConfig } from './config';
+import { stockApi } from './stock-api';
+import { StockDataService } from './stock-data';
+import { StockStore } from './stock-store';
 
-if (existsSync('.env')) loadEnvFile('.env');
+const config = readConfig();
+configureMarket(config);
+configureForecast(config.python);
 
 const app = express();
 const httpServer = createHttpServer(app);
-const port = Number(process.env.PORT || 3000);
+const { port } = config;
 const production = process.argv.includes('--production');
+const stockStore = new StockStore(config.database, WATCHLIST);
+const hosts = new Set(['127.0.0.1', 'localhost'].flatMap(host => port === 80 ? [host, host + ':80'] : [host + ':' + port]));
+app.use('/api', (req, res, next) => {
+  if (!hosts.has(req.get('host')?.toLowerCase() ?? '')) return res.status(403).json({ error: 'Use the app on localhost.' });
+  next();
+});
+app.use('/api/v1', stockApi(stockStore, new StockDataService(stockStore, Boolean(config.twelveDataKey))));
+httpServer.once('close', () => stockStore.close());
 
 app.get('/api/market', (_req, res) => res.json({ source: sourceName(), watchlist: WATCHLIST }));
 
@@ -49,7 +62,8 @@ app.get('/api/stocks/:symbol/forecast', async (req, res) => {
   try {
     const { bars, ...priceSource } = prices;
     res.json({ ...await runForecast(stockIndicators(bars)), ...priceSource });
-  } catch {
+  } catch (error) {
+    if (error instanceof ForecastBusyError) return res.status(429).json({ error: error.message });
     res.status(503).json({ error: 'Forecast unavailable. Run uv sync --python 3.12 to install the model dependencies.' });
   }
 });

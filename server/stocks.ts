@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process';
-import path from 'node:path';
 import type { Bar } from './market';
 
 export function stockIndicators(bars: Bar[]) {
@@ -18,19 +17,35 @@ export function stockIndicators(bars: Bar[]) {
   });
 }
 
-export function runForecast(rows: ReturnType<typeof stockIndicators>) {
-  const executable = process.env.FORECAST_PYTHON ||
-    path.resolve('.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+let executable = 'python';
+let running = false;
+
+export function configureForecast(python: string) {
+  executable = python;
+}
+
+export class ForecastBusyError extends Error {
+  constructor() {
+    super('A forecast is already running. Try again when it finishes.');
+  }
+}
+
+export async function runForecast(rows: ReturnType<typeof stockIndicators>) {
+  if (running) throw new ForecastBusyError();
+  const { PATH, SystemRoot, LANG } = process.env;
   return new Promise<{ trend: string; asOf: string } | { error: string }>((resolve, reject) => {
     const child = spawn(executable, ['server/forecast.py'], {
-      stdio: ['pipe', 'pipe', 'ignore'], timeout: 30_000,
+      stdio: ['pipe', 'pipe', 'ignore'], timeout: 30_000, killSignal: 'SIGKILL',
+      env: { PATH, SystemRoot, LANG },
     });
+    running = true;
     let output = '';
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', chunk => { output += chunk; });
     child.stdin.on('error', reject);
     child.on('error', reject);
-    child.on('close', code => {
+    child.once('close', code => {
+      running = false;
       if (code !== 0) return reject(new Error('Forecast exited without a result.'));
       try {
         resolve(JSON.parse(output));
