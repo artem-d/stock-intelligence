@@ -4,6 +4,7 @@ import { barInterval, type BarInterval, type MarketMode } from '../../market-mod
 import type { Earnings, Forecast, StockData, Workspace, WorkspaceChange } from '../../shared/stock-contracts';
 import PriceChart, { ChartIntervalControl } from './PriceChart';
 import Watchlists from './Watchlists';
+import { chartTime, formatChartTime } from './chart-time';
 import { stockRequest, withMode } from './stock-client';
 
 function ForecastPanel({ symbol, mode }: { symbol: string; mode: MarketMode }) {
@@ -51,7 +52,7 @@ const changeFormat = new Intl.NumberFormat('en-US', { style: 'currency', currenc
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', signDisplay: 'exceptZero', maximumFractionDigits: 2 });
 const refreshInterval = 30_000;
 const atrLabels: Record<BarInterval, string> = {
-  '1d': '14-day ATR', '1w': '14-week ATR', '1m': '14-month ATR',
+  '15m': '14-bar ATR', '1h': '14-hour ATR', '1d': '14-day ATR', '1w': '14-week ATR', '1m': '14-month ATR',
 };
 
 function sameBars(previous: StockData['bars'], next: StockData['bars']) {
@@ -192,7 +193,7 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
             <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <div className="flex flex-wrap items-baseline gap-x-2">
                 <h2 className="text-base font-semibold">{workspace.selected?.name ?? 'Choose a stock or ETF'}</h2>
-                <p className="text-xs text-[#a2b4aa]">{symbol}{stock && ' · ' + stock.source}{last && ' · ' + last.date}</p>
+                <p className="text-xs text-[#a2b4aa]">{symbol}{stock && ' · ' + stock.source}{last && ' · ' + formatChartTime(chartTime(last.date))}</p>
               </div>
               {last && <p className="flex items-baseline gap-2 font-mono text-sm font-semibold text-[#dbe9e5]">
                 {money.format(last.close)}
@@ -206,7 +207,7 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
                 {stock.fallbackFrom} could not load prices. Showing {stock.source}.
               </p>
             )}
-            {stock?.stale && <p role="status" className="mb-3 text-sm text-amber-300">Showing saved prices through {last?.date}. Live refresh failed.</p>}
+            {stock?.stale && <p role="status" className="mb-3 text-sm text-amber-300">Showing saved prices through {last ? formatChartTime(chartTime(last.date)) : ''}. Live refresh failed.</p>}
             {stock && result?.error && <p role="status" className="mb-2 text-xs text-amber-300">Price refresh failed. Showing the last loaded chart.</p>}
             {stock && (
               <dl className="mb-2 flex flex-wrap gap-x-5 gap-y-1 rounded-md border border-[#25302b] bg-[#111714] px-3 py-1.5 text-xs">

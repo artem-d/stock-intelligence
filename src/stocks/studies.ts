@@ -101,3 +101,25 @@ export function volumeByPrice(bars: Bar[], binCount = 24) {
   }
   return bins;
 }
+
+export function volumeProfileLevels(bins: ReturnType<typeof volumeByPrice>) {
+  if (!bins.length) return [];
+  const total = bins.reduce((sum, bin) => sum + bin.volume, 0);
+  if (!total) return [];
+  let poc = 0;
+  for (let i = 1; i < bins.length; i++) if (bins[i].volume > bins[poc].volume) poc = i;
+  let low = poc;
+  let high = poc;
+  let covered = bins[poc].volume;
+  while (covered < total * 0.7 && (low > 0 || high < bins.length - 1)) {
+    const nextLow = low > 0 ? bins[low - 1].volume : -1;
+    const nextHigh = high < bins.length - 1 ? bins[high + 1].volume : -1;
+    if (nextHigh > nextLow) covered += bins[++high].volume;
+    else covered += bins[--low].volume;
+  }
+  return [
+    { title: 'VAH', price: bins[high].high, color: '#d7a6d8' },
+    { title: 'POC', price: (bins[poc].low + bins[poc].high) / 2, color: '#b56bb6' },
+    { title: 'VAL', price: bins[low].low, color: '#d7a6d8' },
+  ];
+}

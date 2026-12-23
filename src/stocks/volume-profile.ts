@@ -1,6 +1,29 @@
-import type { IPrimitivePaneView, ISeriesApi, ISeriesPrimitive, ITimeScaleApi, Time } from 'lightweight-charts';
+import type {
+  IPrimitivePaneView, ISeriesApi, ISeriesPrimitive, ISeriesPrimitiveAxisView, ITimeScaleApi, Time,
+} from 'lightweight-charts';
 import type { StockData } from '../../shared/stock-contracts';
-import { volumeByPrice } from './studies';
+import { volumeByPrice, volumeProfileLevels } from './studies';
+
+type ProfileLevel = ReturnType<typeof volumeProfileLevels>[number];
+
+class ProfileLabel implements ISeriesPrimitiveAxisView {
+  constructor(
+    private series: Pick<ISeriesApi<'Line'>, 'priceToCoordinate'>,
+    private level: ProfileLevel,
+  ) {}
+  coordinate() {
+    return this.series.priceToCoordinate(this.level.price) ?? -1000;
+  }
+  text() {
+    return this.level.price.toFixed(2);
+  }
+  textColor() {
+    return '#111714';
+  }
+  backColor() {
+    return this.level.color;
+  }
+}
 
 export function volumeProfile(
   series: Pick<ISeriesApi<'Line'>, 'priceToCoordinate'>,
@@ -11,6 +34,8 @@ export function volumeProfile(
   let last = -1;
   let bins: ReturnType<typeof volumeByPrice> = [];
   let peak = 0;
+  let levels: ProfileLevel[] = [];
+  let labels: ISeriesPrimitiveAxisView[] = [];
   const views: IPrimitivePaneView[] = [{
     zOrder: () => 'bottom',
     renderer: () => ({
@@ -26,12 +51,25 @@ export function volumeProfile(
             context.fillStyle = bin.volume === peak ? '#b56bb69c' : '#a357a65b';
             context.fillRect(mediaSize.width - width, top, width, Math.max(1, bottom - top - 1));
           }
+          context.setLineDash([5, 4]);
+          context.lineWidth = 1;
+          for (const level of levels) {
+            const y = series.priceToCoordinate(level.price);
+            if (y === null) continue;
+            context.strokeStyle = level.color;
+            context.beginPath();
+            context.moveTo(0, y);
+            context.lineTo(mediaSize.width, y);
+            context.stroke();
+          }
+          context.setLineDash([]);
         });
       },
     }),
   }];
   return {
     paneViews: () => views,
+    priceAxisViews: () => labels,
     updateAllViews() {
       const range = scale.getVisibleLogicalRange();
       if (!range) return;
@@ -40,8 +78,10 @@ export function volumeProfile(
       if (first === from && last === to) return;
       first = from;
       last = to;
-      bins = volumeByPrice(bars.slice(first, last + 1));
+      bins = from <= to ? volumeByPrice(bars.slice(first, last + 1)) : [];
       peak = Math.max(0, ...bins.map(bin => bin.volume));
+      levels = volumeProfileLevels(bins);
+      labels = levels.map(level => new ProfileLabel(series, level));
     },
   };
 }

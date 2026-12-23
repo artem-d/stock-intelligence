@@ -7,7 +7,7 @@ import test from 'node:test';
 import { configureMarket, sampleBars, yahoo, type Bar } from '../server/market';
 import { StockDataService } from '../server/stock-data';
 import { StockStore, type Listing } from '../server/stock-store';
-import { priceStudies, rangeVwap, supportResistance, volumeByPrice } from '../src/stocks/studies';
+import { priceStudies, rangeVwap, supportResistance, volumeByPrice, volumeProfileLevels } from '../src/stocks/studies';
 
 function fixture(symbol: string, kind: Listing['kind'] = 'stock'): Listing {
   return { symbol, name: symbol, kind, yahoo: symbol.replace('.', '-'), twelve: symbol, mic: 'XNGS' };
@@ -186,16 +186,123 @@ test('weekly and monthly bars stay separate from daily bars and survive a v1 dat
 });
 
 test('sample history uses the requested bar interval', () => {
+  const fifteen = sampleBars('AAPL', '15min', true);
+  const hourly = sampleBars('AAPL', '1hour', true);
   const daily = sampleBars('AAPL', '1day', true);
   const weekly = sampleBars('AAPL', '1week', true);
   const monthly = sampleBars('AAPL', '1month', true);
+  assert.equal(fifteen.length, 572);
+  assert.equal(hourly.length, 500);
   assert.equal(daily.length, 500);
   assert.equal(weekly.length, 260);
   assert.equal(monthly.length, 120);
+  assert.match(fifteen[0].date, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  assert.ok(fifteen[1].date > fifteen[0].date);
+  assert.equal(fifteen.at(-1)?.date, '2026-02-27T20:45:00.000Z');
+  assert.ok(Date.parse(fifteen.at(-1)!.date) - Date.parse(fifteen[0].date) < 35 * 24 * 60 * 60_000);
+  assert.match(hourly[0].date, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  assert.ok(hourly[1].date > hourly[0].date);
+  assert.equal(hourly.at(-1)?.date, '2026-02-27T20:30:00.000Z');
   assert.ok(weekly[1].date > weekly[0].date);
   assert.ok(monthly[1].date > monthly[0].date);
   assert.ok(weekly[0].date < daily[0].date);
   assert.ok(monthly[0].date < weekly[0].date);
+});
+
+test('hourly timestamps stay separate and a v2 database keeps daily history', () => {
+  const temp = temporaryStore();
+  const instrument = fixture('UNIT');
+  const hourly: Bar = { ...bar, date: '2026-06-15T14:30:00.000Z', close: 15 };
+  let store = new StockStore(temp.file, []);
+  try {
+    store.saveBars(instrument, 'Yahoo Finance', [bar]);
+    store.saveBars(instrument, 'Yahoo Finance', [hourly], '1hour');
+    assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance')?.bars.map(item => item.date), ['2026-06-15']);
+    assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance', '1hour')?.bars.map(item => item.date), [hourly.date]);
+    store.close();
+
+    const sqlite = new DatabaseSync(temp.file);
+    sqlite.exec(`
+      CREATE TABLE price_bars_v2 (
+        symbol TEXT NOT NULL REFERENCES instruments(symbol), provider TEXT NOT NULL,
+        interval TEXT NOT NULL CHECK(interval IN ('1day', '1week', '1month')), date TEXT NOT NULL,
+        open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL, volume REAL,
+        PRIMARY KEY(symbol, provider, interval, date)
+      ) STRICT;
+      INSERT INTO price_bars_v2 SELECT * FROM price_bars WHERE interval != '1hour';
+      DROP TABLE price_bars;
+      ALTER TABLE price_bars_v2 RENAME TO price_bars;
+      CREATE TABLE price_refreshes_v2 (
+        symbol TEXT NOT NULL REFERENCES instruments(symbol), provider TEXT NOT NULL,
+        interval TEXT NOT NULL CHECK(interval IN ('1day', '1week', '1month')), fetched_at INTEGER NOT NULL,
+        PRIMARY KEY(symbol, provider, interval)
+      ) STRICT;
+      INSERT INTO price_refreshes_v2 SELECT * FROM price_refreshes WHERE interval != '1hour';
+      DROP TABLE price_refreshes;
+      ALTER TABLE price_refreshes_v2 RENAME TO price_refreshes;
+      PRAGMA user_version = 2;
+    `);
+    sqlite.close();
+
+    store = new StockStore(temp.file, []);
+    assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance')?.bars.map(item => item.close), [11]);
+    assert.equal(store.cachedBars('UNIT', 'Yahoo Finance', '1hour'), undefined);
+    store.saveBars(instrument, 'Yahoo Finance', [hourly], '1hour');
+    assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance', '1hour')?.bars.map(item => item.close), [15]);
+    assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance')?.bars.map(item => item.close), [11]);
+  } finally {
+    store.close();
+    temp.remove();
+  }
+});
+
+test('15-minute timestamps stay separate and a v3 database keeps hourly history', () => {
+  const temp = temporaryStore();
+  const instrument = fixture('UNIT');
+  const hourly: Bar = { ...bar, date: '2026-06-15T14:30:00.000Z', close: 15 };
+  const fifteen: Bar = { ...bar, date: '2026-06-15T14:45:00.000Z', close: 16 };
+  let store = new StockStore(temp.file, []);
+  try {
+    store.saveBars(instrument, 'Yahoo Finance', [bar]);
+    store.saveBars(instrument, 'Yahoo Finance', [hourly], '1hour');
+    store.saveBars(instrument, 'Yahoo Finance', [fifteen], '15min');
+    assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance', '15min')?.bars.map(item => item.date), [fifteen.date]);
+    store.close();
+
+    const sqlite = new DatabaseSync(temp.file);
+    sqlite.exec(`
+      CREATE TABLE price_bars_v3 (
+        symbol TEXT NOT NULL REFERENCES instruments(symbol), provider TEXT NOT NULL,
+        interval TEXT NOT NULL CHECK(interval IN ('1hour', '1day', '1week', '1month')), date TEXT NOT NULL,
+        open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL, volume REAL,
+        PRIMARY KEY(symbol, provider, interval, date)
+      ) STRICT;
+      INSERT INTO price_bars_v3 SELECT * FROM price_bars WHERE interval != '15min';
+      DROP TABLE price_bars;
+      ALTER TABLE price_bars_v3 RENAME TO price_bars;
+      CREATE TABLE price_refreshes_v3 (
+        symbol TEXT NOT NULL REFERENCES instruments(symbol), provider TEXT NOT NULL,
+        interval TEXT NOT NULL CHECK(interval IN ('1hour', '1day', '1week', '1month')), fetched_at INTEGER NOT NULL,
+        PRIMARY KEY(symbol, provider, interval)
+      ) STRICT;
+      INSERT INTO price_refreshes_v3 SELECT * FROM price_refreshes WHERE interval != '15min';
+      DROP TABLE price_refreshes;
+      ALTER TABLE price_refreshes_v3 RENAME TO price_refreshes;
+      PRAGMA user_version = 3;
+    `);
+    sqlite.close();
+
+    store = new StockStore(temp.file, []);
+    assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance')?.bars.map(item => item.close), [11]);
+    assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance', '1hour')?.bars.map(item => item.close), [15]);
+    assert.equal(store.cachedBars('UNIT', 'Yahoo Finance', '15min'), undefined);
+    store.saveBars(instrument, 'Yahoo Finance', [fifteen], '15min');
+    assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance', '15min')?.bars.map(item => item.close), [16]);
+    assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance', '1hour')?.bars.map(item => item.close), [15]);
+  } finally {
+    store.close();
+    temp.remove();
+  }
 });
 
 test('indicators emit real warmup gaps and stable values for a flat price series', () => {
@@ -222,6 +329,7 @@ test('volume studies use the supplied daily window and skip missing volume', () 
   assert.deepEqual(volumeByPrice(bars, 2), [
     { low: 8, high: 11, volume: 100 }, { low: 11, high: 14, volume: 200 },
   ]);
+  assert.deepEqual(volumeProfileLevels(volumeByPrice(bars, 2)).map(level => level.title), ['VAH', 'POC', 'VAL']);
   assert.deepEqual(rangeVwap(bars.slice(1))[0], { time: '2026-06-16', value: 14 });
 });
 
