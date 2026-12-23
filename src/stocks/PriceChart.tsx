@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CandlestickSeries, ColorType, HistogramSeries, LineSeries, LineStyle, createChart,
+  CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, createChart,
   type IChartApi, type ISeriesApi, type SeriesType, type Time,
 } from 'lightweight-charts';
 import type { BarInterval } from '../../market-mode';
 import type { Earnings, StockData } from '../../shared/stock-contracts';
 import { bandFill, earningsMarkers } from './chart-overlays';
+import { chartTime, formatChartTime, futureTimes, rightPad, sessionDate } from './chart-time';
 import { emaPeriod, priceStudies, rangeVwap, smaPeriod, supportResistance } from './studies';
 import { volumeProfile } from './volume-profile';
 
 const chartIntervals: { id: BarInterval; label: string }[] = [
+  { id: '1h', label: '1 hour' },
   { id: '1d', label: '1 day' },
   { id: '1w', label: '1 week' },
   { id: '1m', label: '1 month' },
@@ -55,14 +57,23 @@ type Hover = {
 
 function rangeStart(bars: Bars, range: Range) {
   if (!bars.length) return 0;
-  const date = new Date(bars.at(-1)!.date + 'T00:00:00Z');
+  const last = bars.at(-1)!.date;
+  const date = new Date(last.length > 10 ? last : last + 'T00:00:00Z');
   const day = date.getUTCDate();
   date.setUTCDate(1);
   date.setUTCMonth(date.getUTCMonth() - ranges[range]);
   const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
   date.setUTCDate(Math.min(day, lastDay));
   const cutoff = date.toISOString().slice(0, 10);
-  return Math.max(0, bars.findIndex(bar => bar.date >= cutoff));
+  return Math.max(0, bars.findIndex(bar => sessionDate(bar.date) >= cutoff));
+}
+
+function withTimes<T extends { time: string }>(points: T[]) {
+  return points.map(point => ({ ...point, time: chartTime(point.time) }));
+}
+
+function visibleEnd(count: number) {
+  return count - 1 + rightPad;
 }
 
 const control = 'rounded border border-[#354247] px-2 py-1 text-xs text-[#c6d6ce] hover:bg-[#28363a] aria-pressed:border-[#52716d] aria-pressed:bg-[#26383b] aria-pressed:text-[#d9f2e9] disabled:opacity-40';
@@ -72,7 +83,7 @@ const vwapColor = '#62d4d6';
 
 function updateVwap(series: ISeriesApi<'Line'>, bars: Bars) {
   const points = rangeVwap(bars);
-  series.setData(points);
+  series.setData(withTimes(points));
   for (const line of series.priceLines()) series.removePriceLine(line);
   const latest = points.at(-1);
   if (latest?.value !== undefined) {
@@ -103,6 +114,7 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
 
   useEffect(() => {
     const element = container.current!;
+    const hourly = interval === '1h';
     const chart = createChart(element, {
       autoSize: true,
       layout: {
@@ -110,8 +122,19 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
         panes: { separatorColor: '#324044', separatorHoverColor: '#526568' },
       },
       grid: { vertLines: { color: '#202c30' }, horzLines: { color: '#29363a' } },
-      timeScale: { borderColor: '#324044', fixLeftEdge: true, fixRightEdge: true, lockVisibleTimeRangeOnResize: true },
+      localization: hourly ? {
+        timeFormatter: (time: Time) => formatChartTime(time),
+      } : undefined,
+      timeScale: {
+        borderColor: '#324044', fixLeftEdge: true, fixRightEdge: false, rightOffset: rightPad,
+        lockVisibleTimeRangeOnResize: true, timeVisible: hourly, secondsVisible: false,
+      },
       rightPriceScale: { borderColor: '#324044' },
+      crosshair: {
+        mode: CrosshairMode.Normal,
+        vertLine: { color: '#9bb0b3', width: 1, style: LineStyle.Dashed, labelVisible: true },
+        horzLine: { color: '#9bb0b3', width: 1, style: LineStyle.Dashed, labelVisible: true },
+      },
     });
     chartRef.current = chart;
     const scale = chart.timeScale();
@@ -189,7 +212,7 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
       lastBars.current = null;
       chart.remove();
     };
-  }, []);
+  }, [interval]);
 
   useEffect(() => {
     const chart = chartRef.current!;
@@ -217,17 +240,21 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
     const existing = chart.panes().flatMap(pane => pane.getSeries());
     for (const series of existing) chart.removeSeries(series);
 
+    const future = bars.length ? futureTimes(bars.at(-1)!.date, interval) : [];
     let price: Pick<ISeriesApi<'Line'>, 'priceToCoordinate' | 'attachPrimitive' | 'createPriceLine'>;
     if (style === 'Candles') {
       const series = chart.addSeries(CandlestickSeries, {
         upColor: 'transparent', downColor: '#ca6253', wickUpColor: '#8bce9c', wickDownColor: '#e07c6b',
         borderUpColor: '#8bce9c', borderDownColor: '#e07c6b',
       });
-      series.setData(bars.map(bar => ({ ...bar, time: bar.date })));
+      series.setData([...bars.map(bar => ({ ...bar, time: chartTime(bar.date) })), ...future.map(time => ({ time }))]);
       price = series;
     } else {
       const series = chart.addSeries(LineSeries, { color: '#83ddb6', lineWidth: 2 });
-      series.setData(bars.map(bar => ({ time: bar.date, value: bar.close })));
+      series.setData([
+        ...bars.map(bar => ({ time: chartTime(bar.date), value: bar.close })),
+        ...future.map(time => ({ time })),
+      ]);
       price = series;
     }
     const addLine = (color: string, title: string, pane = 0, options: Parameters<ISeriesApi<'Line'>['applyOptions']>[0] = {}) => {
@@ -238,7 +265,7 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
 
     const plotLine = (points: typeof data.sma, color: string, title: string, pane = 0, options?: Parameters<typeof addLine>[3]) => {
       const series = addLine(color, title, pane, options);
-      series.setData(points);
+      series.setData(withTimes(points));
       const latest = points.at(-1);
       if (latest) series.createPriceLine({ ...axisStyle, price: latest.value, color, lineVisible: false });
       return series;
@@ -246,7 +273,7 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
     if (enabled.includes('sma') && data.sma.length) plotLine(data.sma, '#deaa65', 'SMA 50');
     if (enabled.includes('ema') && data.ema.length) plotLine(data.ema, '#aa9ee2', 'EMA 200');
     if (enabled.includes('bands') && data.upper.length) {
-      price.attachPrimitive(bandFill(price, scale, data.upper, data.lower));
+      price.attachPrimitive(bandFill(price, scale, withTimes(data.upper), withTimes(data.lower)));
       plotLine(data.upper, '#ee829e', 'Bollinger upper');
       plotLine(data.middle, '#71a48e', 'Bollinger middle', 0, { lineStyle: LineStyle.Dashed });
       plotLine(data.lower, '#5dd2aa', 'Bollinger lower');
@@ -278,9 +305,13 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
     let pane = 1;
     if (enabled.includes('volume') && hasVolume) {
       const volume = chart.addSeries(HistogramSeries, { ...studyOptions, priceFormat: { type: 'volume' } }, pane++);
-      volume.setData(bars.map(({ date: time, open, close, volume: value }) => value == null ? { time } : ({
-        time, value, color: close >= open ? '#589a77' : '#ac584d',
-      })));
+      volume.setData([
+        ...bars.map(({ date, open, close, volume: value }) => {
+          const time = chartTime(date);
+          return value == null ? { time } : { time, value, color: close >= open ? '#589a77' : '#ac584d' };
+        }),
+        ...future.map(time => ({ time })),
+      ]);
       studyLabels.current.set(volume, { title: 'Volume', color: '#72c49b' });
     }
     if (enabled.includes('rsi') && data.rsi.length) {
@@ -293,7 +324,7 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
     }
     if (enabled.includes('macd') && data.signal.length) {
       const histogram = chart.addSeries(HistogramSeries, studyOptions, pane++);
-      histogram.setData(data.histogram.map(point => ({ ...point, color: point.value >= 0 ? '#3f8d72' : '#a95754' })));
+      histogram.setData(withTimes(data.histogram).map(point => ({ ...point, color: point.value >= 0 ? '#3f8d72' : '#a95754' })));
       const latest = data.histogram.at(-1)!;
       histogram.createPriceLine({
         ...axisStyle, price: latest.value, color: latest.value >= 0 ? '#83ddb6' : '#ef9e87', lineVisible: false,
@@ -304,16 +335,16 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
     }
     if (pane > 1) chart.panes()[0].setStretchFactor(4);
     if (bars.length) scale.setVisibleLogicalRange(view && keepView
-      ? { from: view.from + shift, to: view.to + shift } : { from: start, to: bars.length - 1 });
+      ? { from: view.from + shift, to: view.to + shift } : { from: start, to: visibleEnd(bars.length) });
     lastBars.current = bars;
-  }, [bars, data, earnings, enabled, hasVolume, style]);
+  }, [bars, data, earnings, enabled, hasVolume, interval, style]);
 
   function showRange(next: Range) {
     selectedRange.current = next;
     changeRange(next);
     const start = rangeStart(bars, next);
     if (vwap.current) updateVwap(vwap.current, bars.slice(start));
-    if (bars.length) chartRef.current?.timeScale().setVisibleLogicalRange({ from: start, to: bars.length - 1 });
+    if (bars.length) chartRef.current?.timeScale().setVisibleLogicalRange({ from: start, to: visibleEnd(bars.length) });
   }
 
   return (
@@ -358,7 +389,7 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
         })}
       </div>
       <div className="mb-2 flex flex-wrap justify-between gap-x-4 gap-y-1 text-xs text-[#a2b4aa]">
-        <span aria-label="Visible dates">{visible ? `${visible.from} – ${visible.to}` : ''}</span>
+        <span aria-label="Visible dates">{visible ? `${formatChartTime(visible.from)} – ${formatChartTime(visible.to)}` : ''}</span>
         <span className="hidden md:inline">Drag or Shift + scroll to pan · Scroll to zoom</span>
       </div>
       <div className="relative min-w-0">

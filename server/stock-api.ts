@@ -142,7 +142,7 @@ export function stockApi(store: StockStore, data: StockDataService): Router {
         return res.status(502).json({ error: message });
       }
       const { bars, ...source } = prices;
-      const recent = bars.slice(interval === '1day' ? -252 : interval === '1week' ? -52 : -12);
+      const recent = bars.slice(interval === '1hour' || interval === '1day' ? -252 : interval === '1week' ? -52 : -12);
       if (forecast) {
         try {
           return res.json({ ...await runForecast(stockIndicators(bars.slice(-252))), ...source });

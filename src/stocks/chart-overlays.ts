@@ -1,8 +1,9 @@
 import type { IPrimitivePaneView, ISeriesApi, ISeriesPrimitive, ITimeScaleApi, Time } from 'lightweight-charts';
 import type { Earnings, StockData } from '../../shared/stock-contracts';
+import { chartTime, sessionDate } from './chart-time';
 
 type PriceCoordinates = Pick<ISeriesApi<'Line'>, 'priceToCoordinate'>;
-type Point = { time: string; value: number };
+type Point = { time: Time; value: number };
 
 export function bandFill(
   series: PriceCoordinates,
@@ -47,11 +48,11 @@ export function earningsMarkers(
   bars: StockData['bars'],
   events: Earnings['events'],
 ): ISeriesPrimitive<Time> {
-  const bySession = new Map<string, { id: string; date: string; high: number }>();
+  const bySession = new Map<string, { id: string; time: Time; high: number }>();
   for (const event of events) {
-    if (!bars.length || event.date < bars[0].date) continue;
-    const bar = bars.find(bar => bar.date >= event.date);
-    if (bar) bySession.set(bar.date, { id: 'earnings:' + event.date, date: bar.date, high: bar.high });
+    if (!bars.length || event.date < sessionDate(bars[0].date)) continue;
+    const bar = bars.find(bar => sessionDate(bar.date) >= event.date);
+    if (bar) bySession.set(bar.date, { id: 'earnings:' + event.date, time: chartTime(bar.date), high: bar.high });
   }
 
   const radius = 10;
@@ -88,8 +89,8 @@ export function earningsMarkers(
   return {
     paneViews: () => views,
     updateAllViews() {
-      positions = Array.from(bySession.values()).flatMap(({ id, date, high }) => {
-        const x = scale.timeToCoordinate(date);
+      positions = Array.from(bySession.values()).flatMap(({ id, time, high }) => {
+        const x = scale.timeToCoordinate(time);
         const top = series.priceToCoordinate(high);
         return x === null || top === null || top < 0 ? [] : [{ id, x, top, y: Math.max(radius + 1, top - 24) }];
       });
