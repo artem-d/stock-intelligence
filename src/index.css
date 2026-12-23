@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  body {
+    @apply bg-[#0a0a0a] text-white antialiased;
+  }
+}
+
+:root {
+  --bb-bg: #0a0a0a;
+  --bb-surface: #1a1a1a;
+  --bb-border: #333333;
+  --bb-text: #ffffff;
+  --bb-text-dim: #a0a0a0;
+  --bb-amber: #ff9900;
+  
+  --quad-leading: #00ff00;
+  --quad-weakening: #ffff00;
+  --quad-lagging: #ff0000;
+  --quad-improving: #00ffff;
+}
+
+/* Custom scrollbar for Bloomberg feel */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bb-bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background: #333;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #444;
+}
