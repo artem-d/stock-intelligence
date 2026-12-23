@@ -1,7 +1,8 @@
-import type { MarketMode } from '../../market-mode';
+import type { BarInterval, MarketMode } from '../../market-mode';
 
-export function withMode(path: string, mode: MarketMode) {
-  return '/api/v1' + path + (path.includes('?') ? '&' : '?') + 'mode=' + mode;
+export function withMode(path: string, mode: MarketMode, interval?: BarInterval) {
+  return '/api/v1' + path + (path.includes('?') ? '&' : '?') + 'mode=' + mode
+    + (interval ? '&interval=' + interval : '');
 }
 
 export async function stockRequest<T>(path: string, options?: RequestInit): Promise<T> {

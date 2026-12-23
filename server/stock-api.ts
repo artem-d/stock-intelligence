@@ -2,6 +2,7 @@ import { OpenAPIRegistry, OpenApiGeneratorV31, extendZodWithOpenApi } from '@ast
 import express, { type ErrorRequestHandler, type Request, type Router } from 'express';
 import { z } from 'zod';
 import { marketMode } from '../market-mode';
+import { intervalFromQuery } from './market';
 import {
   changeSchema, earningsSchema, forecastSchema, instrumentSchema, searchQuery, stockQuery,
   stockSchema, symbolParams, workspaceSchema,
@@ -38,7 +39,7 @@ function apiDocument() {
   for (const [suffix, schema] of [['', stockSchema], ['/forecast', forecastSchema]] as const) {
     registry.registerPath({ method: 'get', path: '/stocks/{symbol}' + suffix, request: { params: symbolParams, query: stockQuery },
       responses: {
-        200: { description: suffix ? 'Next-session forecast' : 'Daily price history', content: json(schema) },
+        200: { description: suffix ? 'Next-session forecast' : 'Price history for the selected interval', content: json(schema) },
         400: { description: 'Invalid symbol or query', content: json(errorSchema) },
         404: { description: 'Unknown instrument', content: json(errorSchema) },
         502: { description: 'Price or search provider unavailable', content: json(errorSchema) },
@@ -124,6 +125,7 @@ export function stockApi(store: StockStore, data: StockDataService): Router {
       const query = stockQuery.safeParse(req.query);
       if (!params.success || !query.success) return res.status(400).json({ error: 'Invalid symbol or data source.' });
       const mode = marketMode(query.data.mode);
+      const interval = forecast ? '1day' : intervalFromQuery(query.data.interval);
       let listing;
       try {
         listing = await data.resolve(params.data.symbol, mode);
@@ -133,17 +135,17 @@ export function stockApi(store: StockStore, data: StockDataService): Router {
       if (!listing) return res.status(404).json({ error: 'Unknown U.S. stock or ETF.' });
       let prices;
       try {
-        prices = await data.prices(listing, mode);
+        prices = await data.prices(listing, mode, interval);
       } catch (error) {
         const message = error instanceof Error && error.message.endsWith(`could not load ${listing.symbol}.`)
           ? error.message : 'Could not load stock history.';
         return res.status(502).json({ error: message });
       }
       const { bars, ...source } = prices;
-      const recent = bars.slice(-252);
+      const recent = bars.slice(interval === '1day' ? -252 : interval === '1week' ? -52 : -12);
       if (forecast) {
         try {
-          return res.json({ ...await runForecast(stockIndicators(recent)), ...source });
+          return res.json({ ...await runForecast(stockIndicators(bars.slice(-252))), ...source });
         } catch (error) {
           if (error instanceof ForecastBusyError) return res.status(429).json({ error: error.message });
           return res.status(503).json({ error: 'Forecast unavailable. Run uv sync --locked to install the model dependencies.' });

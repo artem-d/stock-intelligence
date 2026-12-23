@@ -1,6 +1,6 @@
 import type { LiveProvider, MarketMode, PriceSource } from '../market-mode';
 import { symbolSchema, type Earnings, type Instrument } from '../shared/stock-contracts';
-import { providerBars, sampleBars, sourceName, stockPriceFreshness, usMarketMic, yahoo, type Bar } from './market';
+import { providerBars, sampleBars, sourceName, stockPriceFreshness, usMarketMic, yahoo, type Bar, type Interval } from './market';
 import { StockStore, type Listing } from './stock-store';
 
 const freshness = 15 * 60_000;
@@ -62,12 +62,12 @@ export class StockDataService {
     return (await this.lookup(canonical)).find(item => item.symbol === canonical);
   }
 
-  prices(listing: Listing, mode: MarketMode): Promise<PriceSource & { bars: Bar[]; stale?: true }> {
-    if (mode === 'sample') return Promise.resolve({ source: 'Sample data', bars: sampleBars(listing.symbol, '1day', true) });
-    const key = JSON.stringify([listing.symbol, mode]);
+  prices(listing: Listing, mode: MarketMode, interval: Interval = '1day'): Promise<PriceSource & { bars: Bar[]; stale?: true }> {
+    if (mode === 'sample') return Promise.resolve({ source: 'Sample data', bars: sampleBars(listing.symbol, interval, true) });
+    const key = JSON.stringify([listing.symbol, mode, interval]);
     const request = this.pendingPrices.get(key);
     if (request) return request;
-    const work = this.loadPrices(listing, mode).finally(() => this.pendingPrices.delete(key));
+    const work = this.loadPrices(listing, mode, interval).finally(() => this.pendingPrices.delete(key));
     this.pendingPrices.set(key, work);
     return work;
   }
@@ -109,7 +109,7 @@ export class StockDataService {
     return result;
   }
 
-  private async loadPrices(listing: Listing, mode: MarketMode): Promise<PriceSource & { bars: Bar[]; stale?: true }> {
+  private async loadPrices(listing: Listing, mode: MarketMode, interval: Interval): Promise<PriceSource & { bars: Bar[]; stale?: true }> {
     const primary = mode === 'yahoo' ? 'Yahoo Finance' : sourceName();
     const backup: LiveProvider = primary === 'Yahoo Finance' ? 'Twelve Data' : 'Yahoo Finance';
     const providers: LiveProvider[] = this.hasTwelveData ? [primary, backup] : [primary];
@@ -117,21 +117,21 @@ export class StockDataService {
       source === primary ? { source } : { source, fallbackFrom: primary };
 
     for (const source of providers) {
-      const saved = this.store.cachedBars(listing.symbol, source);
+      const saved = this.store.cachedBars(listing.symbol, source, interval);
       if (saved?.bars.length && Date.now() - saved.fetchedAt < stockPriceFreshness) {
         return { ...sourceFields(source), bars: saved.bars };
       }
       let bars;
       try {
         const ticker = source === 'Yahoo Finance' ? listing.yahoo : listing.twelve;
-        bars = await providerBars(source, ticker, '1day', true, listing.mic);
+        bars = await providerBars(source, ticker, interval, true, listing.mic);
       } catch {
         continue;
       }
-      const persisted = this.store.saveBars(listing, source, bars);
+      const persisted = this.store.saveBars(listing, source, bars, interval);
       if (persisted) return { ...sourceFields(source), bars: persisted };
     }
-    const mostRecent = [primary, backup].map(source => ({ source, cached: this.store.cachedBars(listing.symbol, source) }))
+    const mostRecent = [primary, backup].map(source => ({ source, cached: this.store.cachedBars(listing.symbol, source, interval) }))
       .filter(item => item.cached?.bars.length).sort((a, b) =>
       b.cached!.bars.at(-1)!.date.localeCompare(a.cached!.bars.at(-1)!.date)
       || b.cached!.fetchedAt - a.cached!.fetchedAt)[0];

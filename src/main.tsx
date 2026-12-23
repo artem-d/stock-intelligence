@@ -51,8 +51,8 @@ function App() {
 
   return (
     <>
-      <div className="border-b border-[#2b3732] bg-[#101715]">
-        <div className={`flex flex-wrap items-center gap-x-8 gap-y-3 px-4 py-3 sm:px-6 ${page === 'stocks' ? 'w-full' : 'mx-auto max-w-[1600px]'}`}>
+      <div className="sticky top-0 z-20 border-b border-[#2b3732] bg-[#101715]">
+        <div className="flex w-full flex-wrap items-center gap-x-8 gap-y-3 px-4 py-3 sm:px-6">
           <a href="#stocks" className="flex items-center gap-2.5 font-semibold text-[#e9f4ee]">
             <Activity size={19} className="text-[#83ddb6]" aria-hidden="true" />
             Stock Analyzer

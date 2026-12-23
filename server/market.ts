@@ -1,7 +1,17 @@
 import YahooFinance from 'yahoo-finance2';
 import type { LiveProvider, MarketMode, PriceSource } from '../market-mode';
 
-export type Interval = '1day' | '1week';
+export type Interval = '1day' | '1week' | '1month';
+
+export function intervalFromQuery(value: unknown): Interval {
+  return value === '1w' || value === '1week' ? '1week' : value === '1m' || value === '1month' ? '1month' : '1day';
+}
+
+function historyCount(interval: Interval, extended: boolean) {
+  if (interval === '1day') return extended ? stockHistoryLimit : 252;
+  if (interval === '1week') return extended ? 260 : 104;
+  return extended ? 120 : 60;
+}
 export type Bar = { date: string; open: number; high: number; low: number; close: number; volume: number | null };
 
 export const stockHistoryLimit = 500;
@@ -50,7 +60,7 @@ export function sampleBars(symbol: string, interval: Interval, extended = false)
   const seed = [...symbol].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0, 0);
   const date = new Date(Date.UTC(2026, 1, 27));
   const result: Bar[] = [];
-  const count = interval === '1day' ? (extended ? stockHistoryLimit : 252) : 104;
+  const count = historyCount(interval, extended);
   while (result.length < count) {
     const index = count - result.length;
     const base = (symbol.endsWith('.NS') ? 400 : 90) + seed % 140;
@@ -64,6 +74,8 @@ export function sampleBars(symbol: string, interval: Interval, extended = false)
     });
     if (interval === '1week') {
       date.setUTCDate(date.getUTCDate() - 7);
+    } else if (interval === '1month') {
+      date.setUTCMonth(date.getUTCMonth() - 1);
     } else {
       do date.setUTCDate(date.getUTCDate() - 1);
       while (date.getUTCDay() === 0 || date.getUTCDay() === 6);
@@ -86,7 +98,7 @@ async function takeTwelveDataCredit() {
 }
 
 async function twelveDataBars(symbol: string, interval: Interval, key: string, extended: boolean, mic?: string): Promise<Bar[]> {
-  const count = interval === '1day' ? (extended ? stockHistoryLimit : 252) : 104;
+  const count = historyCount(interval, extended);
   const params = new URLSearchParams({ symbol, interval, outputsize: String(count) });
   if (symbol.endsWith('.NS')) {
     params.set('symbol', symbol.slice(0, -3));
@@ -119,9 +131,11 @@ function normalizeVolume(value: string | number | null | undefined) {
 
 async function yahooBars(symbol: string, interval: Interval, extended: boolean, mic?: string): Promise<Bar[]> {
   const start = new Date();
-  start.setUTCFullYear(start.getUTCFullYear() - (interval === '1day' && !extended ? 1 : 2));
+  start.setUTCFullYear(start.getUTCFullYear() - (
+    interval === '1month' ? (extended ? 10 : 5) : interval === '1week' ? (extended ? 5 : 2) : interval === '1day' && !extended ? 1 : 2
+  ));
   const result = await yahoo.chart(symbol, {
-    period1: start, interval: interval === '1day' ? '1d' : '1wk',
+    period1: start, interval: interval === '1day' ? '1d' : interval === '1week' ? '1wk' : '1mo',
   }, { fetchOptions: { signal: AbortSignal.timeout(15_000) } });
   if (mic && (result.meta.symbol !== symbol || result.meta.currency !== 'USD' || usMarketMic(result.meta.exchangeName) !== mic)) {
     throw new Error('Yahoo Finance did not confirm the requested U.S. listing.');
@@ -147,7 +161,9 @@ export function providerBars(source: LiveProvider, symbol: string, interval: Int
     .then(rows => {
       const bars = rows.filter(row => /^\d{4}-\d{2}-\d{2}$/.test(row.date) &&
         [row.open, row.high, row.low, row.close].every(value => Number.isFinite(value) && value > 0));
-      if (bars.length < (extended ? 1 : interval === '1day' ? 30 : 19)) throw new Error('Insufficient valid price bars');
+      if (bars.length < (extended ? 1 : interval === '1day' ? 30 : interval === '1week' ? 19 : 12)) {
+        throw new Error('Insufficient valid price bars');
+      }
       return bars.sort((a, b) => a.date.localeCompare(b.date));
     })
     .catch(error => {
