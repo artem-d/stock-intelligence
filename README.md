@@ -28,7 +28,7 @@ To run the production build locally, use `npm run build` followed by `npm start`
 
 ## Watchlists and local data
 
-On the Stock Intelligence tab, search by ticker or company name. Open a result to view its chart or use its plus button to add it to a list. Use **New list** to create additional watchlists. Choose **1 day**, **1 week**, or **1 month** for the price interval. The chart supports candles and line views, range presets, pan and zoom, and SMA, EMA, Bollinger Bands, RSI, and MACD.
+On the Stock Intelligence tab, search by ticker or company name. Open a result to view its chart or use its plus button to add it to a list. Use **New list** to create additional watchlists. Choose **1 day**, **1 week**, or **1 month** for the price interval on the price chart. The chart supports candles and line views, range presets, pan and zoom, and SMA, EMA, Bollinger Bands, RSI, and MACD.
 
 The app stores watchlists, saved symbols, selections, and fetched prices in `.stock-analyzer/workspace.sqlite`. The directory is ignored by Git. Set `STOCK_DATABASE_PATH` in `.env` to use a different file in a private directory. To back up or restore the database, stop the app and copy the containing directory, including any SQLite sidecar files.
 

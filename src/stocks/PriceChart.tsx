@@ -3,10 +3,31 @@ import {
   CandlestickSeries, ColorType, HistogramSeries, LineSeries, LineStyle, createChart,
   type IChartApi, type ISeriesApi, type SeriesType, type Time,
 } from 'lightweight-charts';
+import type { BarInterval } from '../../market-mode';
 import type { Earnings, StockData } from '../../shared/stock-contracts';
 import { bandFill, earningsMarkers } from './chart-overlays';
 import { emaPeriod, priceStudies, rangeVwap, smaPeriod, supportResistance } from './studies';
 import { volumeProfile } from './volume-profile';
+
+const chartIntervals: { id: BarInterval; label: string }[] = [
+  { id: '1d', label: '1 day' },
+  { id: '1w', label: '1 week' },
+  { id: '1m', label: '1 month' },
+];
+
+export function ChartIntervalControl({ interval, onChange }: {
+  interval: BarInterval; onChange: (value: string) => void;
+}) {
+  return (
+    <label className="flex items-center gap-2 text-xs text-[#a2b4aa]">
+      Interval
+      <select className="rounded-md border border-[#36483f] bg-[#17231e] px-2 py-1 text-[#e9f4ee]"
+        value={interval} onChange={event => onChange(event.target.value)}>
+        {chartIntervals.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+      </select>
+    </label>
+  );
+}
 
 const ranges = { '1M': 1, '3M': 3, '6M': 6, '1Y': 12 } as const;
 type Range = keyof typeof ranges;
@@ -59,8 +80,9 @@ function updateVwap(series: ISeriesApi<'Line'>, bars: Bars) {
   }
 }
 
-export default function PriceChart({ bars, earnings, earningsError, showEarnings }: {
+export default function PriceChart({ bars, earnings, earningsError, showEarnings, interval, onIntervalChange }: {
   bars: Bars; earnings?: Earnings; earningsError?: string; showEarnings: boolean;
+  interval: BarInterval; onIntervalChange: (value: string) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi>(null);
@@ -296,7 +318,8 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
 
   return (
     <div>
-      <div className="mb-2 flex flex-wrap gap-2">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <ChartIntervalControl interval={interval} onChange={onIntervalChange} />
         <div className="flex gap-1" role="group" aria-label="Date range">
           {(Object.keys(ranges) as Range[]).map(item => (
             <button key={item} type="button" className={control} aria-pressed={item === range} onClick={() => showRange(item)}>{item}</button>
