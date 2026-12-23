@@ -340,7 +340,7 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
       </div>
       <div className="relative min-w-0">
         <div ref={container} className="h-[clamp(390px,68vh,900px)] w-full"
-          role="img" aria-label={`Daily ${style.toLowerCase()} chart with ${bars.length} trading sessions`} />
+          role="img" aria-label={`${style} chart with ${bars.length} bars`} />
         {hover && (
           <div className="pointer-events-none absolute z-10 w-max rounded-md border border-[#3b4a4d] bg-[#1e2a2e]/95 px-2 py-1 text-xs shadow-lg"
             style={{

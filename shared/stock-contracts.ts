@@ -4,7 +4,10 @@ export const symbolSchema = z.string().regex(/^[A-Z][A-Z0-9.-]{0,19}$/);
 const listId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const listName = z.string().trim().min(1).max(60);
 export const searchQuery = z.object({ q: z.string().trim().min(1).max(80), mode: z.enum(['market', 'yahoo', 'sample']).optional() });
-export const stockQuery = z.object({ mode: z.enum(['market', 'yahoo', 'sample']).optional() });
+export const stockQuery = z.object({
+  mode: z.enum(['market', 'yahoo', 'sample']).optional(),
+  interval: z.enum(['1d', '1w', '1m', '1day', '1week', '1month']).optional(),
+});
 export const symbolParams = z.object({ symbol: symbolSchema });
 export const changeSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('create'), name: listName }).strict(),

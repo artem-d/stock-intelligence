@@ -6,7 +6,7 @@ See the [build plan](specs/BUILD_PLAN.md) for upcoming features and chart refere
 
 | Tab | What it shows | Data |
 | --- | --- | --- |
-| Stock Intelligence | U.S. stock and ETF search, multiple watchlists, interactive daily charts and studies, 52-week statistics, and an optional next-session XGBoost forecast | Daily stock prices |
+| Stock Intelligence | U.S. stock and ETF search, multiple watchlists, interactive charts and studies at a 1-day, 1-week, or 1-month interval, 52-week statistics, and an optional next-session XGBoost forecast | Daily, weekly, or monthly stock prices |
 | Rotation Graphs | Weekly relative strength and momentum for U.S. sector ETFs against SPY, or U.S.-listed country ETFs against URTH | Weekly ETF prices |
 | Sector Dashboard | Manufacturing industry rankings, a matrix, and a heat map | ISM data bundled through February 2026, plus optional TradingView previews |
 
@@ -28,9 +28,9 @@ To run the production build locally, use `npm run build` followed by `npm start`
 
 ## Watchlists and local data
 
-On the Stock Intelligence tab, search by ticker or company name. Open a result to view its chart or use its plus button to add it to a list. Use **New list** to create additional watchlists. The chart supports candles and line views, range presets, pan and zoom, and SMA, EMA, Bollinger Bands, RSI, and MACD.
+On the Stock Intelligence tab, search by ticker or company name. Open a result to view its chart or use its plus button to add it to a list. Use **New list** to create additional watchlists. Choose **1 day**, **1 week**, or **1 month** for the price interval. The chart supports candles and line views, range presets, pan and zoom, and SMA, EMA, Bollinger Bands, RSI, and MACD.
 
-The app stores watchlists, saved symbols, selections, and fetched daily prices in `.stock-analyzer/workspace.sqlite`. The directory is ignored by Git. Set `STOCK_DATABASE_PATH` in `.env` to use a different file in a private directory. To back up or restore the database, stop the app and copy the containing directory, including any SQLite sidecar files.
+The app stores watchlists, saved symbols, selections, and fetched prices in `.stock-analyzer/workspace.sqlite`. The directory is ignored by Git. Set `STOCK_DATABASE_PATH` in `.env` to use a different file in a private directory. To back up or restore the database, stop the app and copy the containing directory, including any SQLite sidecar files.
 
 The versioned stock API has an [OpenAPI document](http://127.0.0.1:3000/api/v1/openapi.json). Use the port configured for your app.
 

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as d3 from 'd3';
 import { motion, AnimatePresence } from 'motion/react';
-import { TrendingUp, Globe, RefreshCcw, Info, ChevronRight, LayoutDashboard } from 'lucide-react';
+import { Globe, RefreshCcw, Info, ChevronRight, LayoutDashboard } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import type { MarketMode, PriceSource } from '../../market-mode';
@@ -147,53 +147,38 @@ export default function Rotation({ mode }: { mode: MarketMode }) {
 
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-white font-sans selection:bg-amber-500/30">
-      {/* Header */}
-      <header className="border-b border-[#333] bg-[#1a1a1a]/80 backdrop-blur-md">
-        <div className="max-w-[1600px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 bg-[#ff9900] rounded flex items-center justify-center text-black shadow-lg shadow-amber-900/20">
-              <TrendingUp size={20} />
-            </div>
-            <div>
-              <h1 className="text-lg font-bold tracking-tight text-[#ff9900]">Rotation Graphs</h1>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-4">
-            <div className="flex bg-black p-1 rounded border border-[#333]">
-              <button
-                onClick={() => setActiveDataset("sectors")}
-                className={cn(
-                  "px-4 py-1.5 rounded text-xs font-bold transition-all duration-200 flex items-center gap-2",
-                  activeDataset === "sectors" ? "bg-[#333] text-[#ff9900]" : "text-white/40 hover:text-white/60"
-                )}
-              >
-                <LayoutDashboard size={14} />
-                US SECTORS
-              </button>
-              <button
-                onClick={() => setActiveDataset("countries")}
-                className={cn(
-                  "px-4 py-1.5 rounded text-xs font-bold transition-all duration-200 flex items-center gap-2",
-                  activeDataset === "countries" ? "bg-[#333] text-[#ff9900]" : "text-white/40 hover:text-white/60"
-                )}
-              >
-                <Globe size={14} />
-                COUNTRIES
-              </button>
-            </div>
-            <button 
-              onClick={fetchData}
-              className="p-2 rounded hover:bg-[#333] transition-colors text-white/60"
-              title="Refresh Data"
+      <main className="max-w-[1600px] mx-auto px-4 py-4 min-h-[calc(100vh-57px)] flex flex-col">
+        <div className="mb-3 flex flex-wrap items-center justify-end gap-3">
+          <div className="flex bg-black p-1 rounded border border-[#333]">
+            <button
+              onClick={() => setActiveDataset("sectors")}
+              className={cn(
+                "px-4 py-1.5 rounded text-xs font-bold transition-all duration-200 flex items-center gap-2",
+                activeDataset === "sectors" ? "bg-[#333] text-[#ff9900]" : "text-white/40 hover:text-white/60"
+              )}
             >
-              <RefreshCcw size={18} className={loading ? "animate-spin" : ""} />
+              <LayoutDashboard size={14} />
+              US SECTORS
+            </button>
+            <button
+              onClick={() => setActiveDataset("countries")}
+              className={cn(
+                "px-4 py-1.5 rounded text-xs font-bold transition-all duration-200 flex items-center gap-2",
+                activeDataset === "countries" ? "bg-[#333] text-[#ff9900]" : "text-white/40 hover:text-white/60"
+              )}
+            >
+              <Globe size={14} />
+              COUNTRIES
             </button>
           </div>
+          <button
+            onClick={fetchData}
+            className="p-2 rounded hover:bg-[#333] transition-colors text-white/60"
+            title="Refresh Data"
+          >
+            <RefreshCcw size={18} className={loading ? "animate-spin" : ""} />
+          </button>
         </div>
-      </header>
-
-      <main className="max-w-[1600px] mx-auto px-4 py-4 h-[calc(100vh-80px)] flex flex-col">
         {fallback && (
           <p role="status" className="mb-2 text-sm text-amber-300">
             Using {fallback.source} as a fallback from {fallback.fallbackFrom} for {fallbackSymbols.join(', ')}.

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { configureMarket, yahoo, type Bar } from '../server/market';
+import { configureMarket, sampleBars, yahoo, type Bar } from '../server/market';
 import { StockDataService } from '../server/stock-data';
 import { StockStore, type Listing } from '../server/stock-store';
 import { priceStudies, rangeVwap, supportResistance, volumeByPrice } from '../src/stocks/studies';
@@ -133,6 +133,69 @@ test('Twelve Data uses the listing MIC and rejects a mismatched response', async
     store.close();
     configureMarket({ credits: 8 });
   }
+});
+
+test('weekly and monthly bars stay separate from daily bars and survive a v1 database', () => {
+  const temp = temporaryStore();
+  const instrument = fixture('UNIT');
+  const weekly: Bar = { ...bar, date: '2026-06-12', close: 20 };
+  const monthly: Bar = { ...bar, date: '2026-06-01', close: 30 };
+  let store = new StockStore(temp.file, []);
+  try {
+    store.saveBars(instrument, 'Yahoo Finance', [bar]);
+    store.saveBars(instrument, 'Yahoo Finance', [weekly], '1week');
+    store.saveBars(instrument, 'Yahoo Finance', [monthly], '1month');
+    assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance')?.bars.map(item => item.close), [11]);
+    assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance', '1week')?.bars.map(item => item.close), [20]);
+    assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance', '1month')?.bars.map(item => item.close), [30]);
+    store.close();
+
+    const sqlite = new DatabaseSync(temp.file);
+    sqlite.exec(`
+      CREATE TABLE price_bars_v1 (
+        symbol TEXT NOT NULL REFERENCES instruments(symbol), provider TEXT NOT NULL, date TEXT NOT NULL,
+        open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL, volume REAL,
+        PRIMARY KEY(symbol, provider, date)
+      ) STRICT;
+      INSERT INTO price_bars_v1 (symbol, provider, date, open, high, low, close, volume)
+        SELECT symbol, provider, date, open, high, low, close, volume FROM price_bars WHERE interval = '1day';
+      DROP TABLE price_bars;
+      ALTER TABLE price_bars_v1 RENAME TO price_bars;
+      CREATE TABLE price_refreshes_v1 (
+        symbol TEXT NOT NULL REFERENCES instruments(symbol), provider TEXT NOT NULL, fetched_at INTEGER NOT NULL,
+        PRIMARY KEY(symbol, provider)
+      ) STRICT;
+      INSERT INTO price_refreshes_v1 (symbol, provider, fetched_at)
+        SELECT symbol, provider, fetched_at FROM price_refreshes WHERE interval = '1day';
+      DROP TABLE price_refreshes;
+      ALTER TABLE price_refreshes_v1 RENAME TO price_refreshes;
+      PRAGMA user_version = 1;
+    `);
+    sqlite.close();
+
+    store = new StockStore(temp.file, []);
+    assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance')?.bars.map(item => item.close), [11]);
+    assert.equal(store.cachedBars('UNIT', 'Yahoo Finance', '1week'), undefined);
+    store.saveBars(instrument, 'Yahoo Finance', [weekly], '1week');
+    assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance', '1week')?.bars.map(item => item.close), [20]);
+    assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance')?.bars.map(item => item.close), [11]);
+  } finally {
+    store.close();
+    temp.remove();
+  }
+});
+
+test('sample history uses the requested bar interval', () => {
+  const daily = sampleBars('AAPL', '1day', true);
+  const weekly = sampleBars('AAPL', '1week', true);
+  const monthly = sampleBars('AAPL', '1month', true);
+  assert.equal(daily.length, 500);
+  assert.equal(weekly.length, 260);
+  assert.equal(monthly.length, 120);
+  assert.ok(weekly[1].date > weekly[0].date);
+  assert.ok(monthly[1].date > monthly[0].date);
+  assert.ok(weekly[0].date < daily[0].date);
+  assert.ok(monthly[0].date < weekly[0].date);
 });
 
 test('indicators emit real warmup gaps and stable values for a flat price series', () => {

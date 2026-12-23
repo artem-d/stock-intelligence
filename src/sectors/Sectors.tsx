@@ -11,7 +11,6 @@ import {
   Info, 
   ArrowUpRight, 
   ArrowDownRight,
-  BarChart3,
   Filter,
   ExternalLink,
   ChevronDown,
@@ -139,21 +138,8 @@ export default function Sectors() {
 
   return (
     <div className="min-h-screen bg-[#0A0A0A] text-[#E1E3E1] font-sans selection:bg-emerald-500/30">
-      {/* Header */}
-      <header className="bg-[#0A0A0A]/80 backdrop-blur-md border-b border-[#2A2A2A] px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="bg-emerald-600 p-2 rounded-lg text-white shadow-lg shadow-emerald-900/20">
-            <BarChart3 size={20} />
-          </div>
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight text-white">Sector Dashboard</h1>
-            <p className="text-xs text-[#9AA0A6] font-medium">ISM manufacturing snapshot through February 2026</p>
-          </div>
-        </div>
-
-      </header>
-
       <main className="max-w-7xl mx-auto p-6 space-y-6">
+        <p className="text-xs text-[#9AA0A6] font-medium">ISM manufacturing snapshot through February 2026</p>
         {/* View Switcher & Heatmap Controls */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#161616] p-4 rounded-2xl border border-[#2A2A2A] shadow-xl">
           <div className="flex items-center gap-1 bg-[#0A0A0A] p-1 rounded-xl border border-[#2A2A2A]">
