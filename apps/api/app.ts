@@ -7,10 +7,11 @@ import {
   hasZodFastifySchemaValidationErrors, jsonSchemaTransform, serializerCompiler, validatorCompiler,
 } from 'fastify-type-provider-zod';
 import { type AppConfig, webDist } from './config.js';
-import { WATCHLIST } from './market.js';
-import { stockApi } from './stock-api.js';
-import { StockDataService } from './stock-data.js';
-import { StockStore } from './stock-store.js';
+import { WATCHLIST } from './providers.js';
+import { apiRoutes } from './routes.js';
+import { MarketDataService } from './market-data.js';
+import { Store } from './store.js';
+import { VixService } from './vix.js';
 
 function localHosts(port: number) {
   return new Set(['127.0.0.1', 'localhost'].flatMap(host => port === 80 ? [host, host + ':80'] : [host + ':' + port]));
@@ -24,14 +25,16 @@ function validationMessage(url: string) {
   if (url.startsWith('/api/v1/workspace')) return 'Invalid workspace action.';
   if (url.startsWith('/api/v1/instruments')) return 'Enter a ticker or company name up to 80 characters.';
   if (url.startsWith('/api/v1/rrg-data')) return 'Choose a supported rotation dataset.';
+  if (url.startsWith('/api/v1/vix')) return 'Invalid data source.';
   return 'Invalid symbol or data source.';
 }
 
 export async function buildApp(config: AppConfig, options: { production?: boolean } = {}) {
   const production = Boolean(options.production);
   const market = { credits: config.credits, twelveDataKey: config.twelveDataKey };
-  const store = new StockStore(config.database, WATCHLIST);
-  const data = new StockDataService(store, market);
+  const store = new Store(config.database, WATCHLIST);
+  const marketData = new MarketDataService(store, market);
+  const vix = new VixService(store);
   const hosts = localHosts(config.port);
   const app = Fastify({ bodyLimit: 8 * 1024, logger: false });
 
@@ -71,7 +74,7 @@ export async function buildApp(config: AppConfig, options: { production?: boolea
     return reply.code(500).send({ error: 'The local workspace could not complete the request.' });
   });
 
-  await app.register(stockApi, { prefix: '/api/v1', store, data, market, python: config.python });
+  await app.register(apiRoutes, { prefix: '/api/v1', store, marketData, vix, market, python: config.python });
 
   if (production) {
     if (!existsSync(path.join(webDist, 'index.html'))) throw new Error('Run npm run build before npm start.');

@@ -1,17 +1,18 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyRequest } from 'fastify';
 import { marketMode } from '../../contracts/market-mode.js';
-import { intervalFromQuery } from './market.js';
+import { intervalFromQuery } from './providers.js';
 import {
-  changeSchema, earningsSchema, errorSchema, forecastSchema, marketSchema,
+  changeSchema, earningsSchema, errorSchema, forecastSchema, marketQuery, marketSchema,
   resultsSchema, rotationQuery, rotationSchema, searchQuery, stockQuery, stockSchema,
-  symbolParams, workspaceSchema,
-} from '../../contracts/stock-contracts.js';
-import { type StockStore } from './stock-store.js';
-import { StockDataService, publicListing } from './stock-data.js';
-import { getBars, ROTATION_TICKERS, sourceName, WATCHLIST, type MarketConfig } from './market.js';
+  symbolParams, vixSchema, workspaceSchema,
+} from '../../contracts/api-contracts.js';
+import { type Store } from './store.js';
+import { MarketDataService, publicListing } from './market-data.js';
+import { type VixService } from './vix.js';
+import { getBars, ROTATION_TICKERS, sourceName, WATCHLIST, type MarketConfig } from './providers.js';
 import { rotationTrail } from './rotation.js';
-import { ForecastBusyError, runForecast, stockIndicators } from './stocks.js';
+import { ForecastBusyError, runForecast, barIndicators } from './forecast.js';
 
 function header(request: FastifyRequest, name: string) {
   const value = request.headers[name];
@@ -35,18 +36,27 @@ const errors = {
   429: errorSchema, 502: errorSchema, 503: errorSchema,
 };
 
-export const stockApi: FastifyPluginAsyncZod<{
-  store: StockStore; data: StockDataService; market: MarketConfig; python: string;
-}> = async (api, { store, data, market, python }) => {
+export const apiRoutes: FastifyPluginAsyncZod<{
+  store: Store; marketData: MarketDataService; vix: VixService; market: MarketConfig; python: string;
+}> = async (api, { store, marketData, vix, market, python }) => {
   api.get('/openapi.json', { schema: { hide: true } }, () => api.swagger());
   api.get('/market', { schema: { response: { 200: marketSchema } } }, () => ({
     source: sourceName(market), watchlist: WATCHLIST,
   }));
-  api.get('/workspace', { schema: { response: { 200: workspaceSchema } } }, () => store.workspace());
+  api.get('/workspace', { schema: { querystring: marketQuery, response: { 200: workspaceSchema } } }, () => store.workspace());
+  api.get('/vix', {
+    schema: { querystring: marketQuery, response: { 200: vixSchema, 400: errorSchema, 502: errorSchema } },
+  }, async (request, reply) => {
+    try {
+      return await vix.daily(marketMode(request.query.mode));
+    } catch {
+      return reply.code(502).send({ error: 'VIX history is temporarily unavailable.' });
+    }
+  });
   api.post('/workspace', {
     bodyLimit: 8 * 1024,
     schema: {
-      querystring: stockQuery, body: changeSchema,
+      querystring: marketQuery, body: changeSchema,
       response: { 200: workspaceSchema, ...errors },
     },
   }, async (request, reply) => {
@@ -57,7 +67,7 @@ export const stockApi: FastifyPluginAsyncZod<{
     let listing;
     if (change.action === 'open' || change.action === 'add') {
       try {
-        listing = await data.resolve(change.symbol, marketMode(query.mode));
+        listing = await marketData.resolve(change.symbol, marketMode(query.mode));
       } catch {
         return reply.code(502).send({ error: 'Instrument search is temporarily unavailable.' });
       }
@@ -71,16 +81,16 @@ export const stockApi: FastifyPluginAsyncZod<{
 
   api.get('/instruments', {
     schema: { querystring: searchQuery, response: { 200: resultsSchema, 400: errorSchema } },
-  }, async (request) => data.search(request.query.q, marketMode(request.query.mode)));
+  }, async (request) => marketData.search(request.query.q, marketMode(request.query.mode)));
 
   api.get('/stocks/:symbol/earnings', {
     schema: { params: symbolParams, querystring: stockQuery, response: { 200: earningsSchema, ...errors } },
   }, async (request, reply) => {
     const mode = marketMode(request.query.mode);
     try {
-      const listing = await data.resolve(request.params.symbol, mode);
+      const listing = await marketData.resolve(request.params.symbol, mode);
       if (!listing) return reply.code(404).send({ error: 'Unknown U.S. stock or ETF.' });
-      return data.earnings(listing, mode);
+      return marketData.earnings(listing, mode);
     } catch {
       return reply.code(502).send({ error: 'Earnings history is temporarily unavailable.' });
     }
@@ -97,14 +107,14 @@ export const stockApi: FastifyPluginAsyncZod<{
       const interval = forecast ? '1day' : intervalFromQuery(request.query.interval);
       let listing;
       try {
-        listing = await data.resolve(request.params.symbol, mode);
+        listing = await marketData.resolve(request.params.symbol, mode);
       } catch {
         return reply.code(502).send({ error: 'Instrument search is temporarily unavailable.' });
       }
       if (!listing) return reply.code(404).send({ error: 'Unknown U.S. stock or ETF.' });
       let prices;
       try {
-        prices = await data.prices(listing, mode, interval);
+        prices = await marketData.prices(listing, mode, interval);
       } catch (error) {
         const message = error instanceof Error && error.message.endsWith(`could not load ${listing.symbol}.`)
           ? error.message : 'Could not load stock history.';
@@ -114,7 +124,7 @@ export const stockApi: FastifyPluginAsyncZod<{
       const recent = bars.slice(interval === '15min' ? -bars.length : interval === '1hour' || interval === '1day' ? -252 : interval === '1week' ? -52 : -12);
       if (forecast) {
         try {
-          return { ...await runForecast(python, stockIndicators(bars.slice(-252))), ...source };
+          return { ...await runForecast(python, barIndicators(bars.slice(-252))), ...source };
         } catch (error) {
           if (error instanceof ForecastBusyError) return reply.code(429).send({ error: error.message });
           return reply.code(503).send({ error: 'Forecast unavailable. Run uv sync --locked to install the model dependencies.' });
@@ -124,7 +134,7 @@ export const stockApi: FastifyPluginAsyncZod<{
         ...source, instrument: publicListing(listing), bars, currency: 'USD' as const,
         high: Math.max(...recent.map(bar => bar.high)), low: Math.min(...recent.map(bar => bar.low)),
         average: recent.reduce((sum, bar) => sum + bar.close, 0) / recent.length,
-        atr14: stockIndicators(recent).at(-1)!.atr14,
+        atr14: barIndicators(recent).at(-1)!.atr14,
       };
     });
   }

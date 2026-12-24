@@ -1,17 +1,17 @@
 import type { LiveProvider, MarketMode, PriceSource } from '../../contracts/market-mode.js';
-import { symbolSchema, type Earnings, type Instrument } from '../../contracts/stock-contracts.js';
-import { providerBars, sampleBars, sourceName, stockPriceFreshness, usMarketMic, yahoo, type Bar, type Interval, type MarketConfig } from './market.js';
-import { StockStore, type Listing } from './stock-store.js';
+import { symbolSchema, type Earnings, type Instrument } from '../../contracts/api-contracts.js';
+import { providerBars, sampleBars, sourceName, stockPriceFreshness, usMarketMic, yahoo, type Bar, type Interval, type MarketConfig } from './providers.js';
+import { Store, type Listing } from './store.js';
 
-const freshness = 15 * 60_000;
+const searchFreshness = 15 * 60_000;
 const publicListing = ({ symbol, name, kind }: Listing): Instrument => ({ symbol, name, kind });
 
-export class StockDataService {
+export class MarketDataService {
   private searches = new Map<string, { expires: number; listings: Promise<Listing[]> }>();
   private pendingPrices = new Map<string, Promise<PriceSource & { bars: Bar[]; stale?: true }>>();
   private earningsCache = new Map<string, { expires: number; result: Promise<Earnings> }>();
 
-  constructor(private store: StockStore, private market: MarketConfig) {}
+  constructor(private store: Store, private market: MarketConfig) {}
 
   private lookup(query: string): Promise<Listing[]> {
     const key = query.toUpperCase();
@@ -36,7 +36,7 @@ export class StockDataService {
       this.searches.delete(key);
       throw new Error('Yahoo Finance search is temporarily unavailable.');
     });
-    this.searches.set(key, { expires: Date.now() + freshness, listings });
+    this.searches.set(key, { expires: Date.now() + searchFreshness, listings });
     return listings;
   }
 

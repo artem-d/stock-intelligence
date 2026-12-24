@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import {
   CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, createChart,
   type IChartApi, type ISeriesApi, type SeriesType, type Time,
 } from 'lightweight-charts';
 import type { BarInterval } from '../../../../contracts/market-mode';
-import type { Earnings, StockData } from '../../../../contracts/stock-contracts';
+import type { Earnings, StockData } from '../../../../contracts/api-contracts';
 import { bandFill, earningsMarkers } from './chart-overlays';
 import { chartTime, formatChartTime, futureTimes, rightPad, sessionDate } from './chart-time';
 import { emaPeriod, priceStudies, rangeVwap, smaPeriod, supportResistance } from './studies';
@@ -110,6 +111,8 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
   const [enabled, setEnabled] = useState<Study[]>(['sma', 'ema', 'bands', 'levels', 'volume', 'profile', 'earnings']);
   const [visible, setVisible] = useState<{ from: Time; to: Time } | null>(null);
   const [hover, setHover] = useState<Hover | null>(null);
+  const chartShell = useRef<HTMLDivElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
   const data = useMemo(() => priceStudies(bars), [bars]);
   const hasVolume = bars.some(bar => bar.volume && bar.volume > 0);
 
@@ -348,8 +351,39 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
     if (bars.length) chartRef.current?.timeScale().setVisibleLogicalRange({ from: start, to: visibleEnd(bars.length) });
   }
 
+  useEffect(() => {
+    const sync = () => setFullscreen(document.fullscreenElement === chartShell.current);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && fullscreen && document.fullscreenElement !== chartShell.current) setFullscreen(false);
+    };
+    document.addEventListener('fullscreenchange', sync);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('fullscreenchange', sync);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [fullscreen]);
+
+  async function toggleFullscreen() {
+    const element = chartShell.current;
+    if (!element) return;
+    if (fullscreen || document.fullscreenElement === element) {
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
+      setFullscreen(false);
+      return;
+    }
+    try {
+      await element.requestFullscreen();
+      setFullscreen(true);
+    } catch {
+      setFullscreen(true);
+    }
+  }
+
   return (
-    <div>
+    <div ref={chartShell} className={fullscreen
+      ? 'fixed inset-0 z-40 flex flex-col bg-[#121a1d] p-3 sm:p-4'
+      : undefined}>
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <ChartIntervalControl interval={interval} onChange={onIntervalChange} />
         <div className="flex gap-1" role="group" aria-label="Date range">
@@ -363,6 +397,11 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
             <button key={item} type="button" className={control} aria-pressed={item === style} onClick={() => setStyle(item)}>{item}</button>
           ))}
         </div>
+        <button type="button" className={`ml-auto inline-flex items-center gap-1.5 ${control}`}
+          aria-pressed={fullscreen} onClick={() => void toggleFullscreen()}>
+          {fullscreen ? <Minimize2 size={12} aria-hidden="true" /> : <Maximize2 size={12} aria-hidden="true" />}
+          {fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+        </button>
       </div>
       <div className="relative mb-2 flex flex-wrap gap-1" role="group" aria-label="Studies">
         {studies.filter(({ id }) => id !== 'earnings' || showEarnings).map(study => {
@@ -393,8 +432,8 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
         <span aria-label="Visible dates">{visible ? `${formatChartTime(visible.from)} – ${formatChartTime(visible.to)}` : ''}</span>
         <span className="hidden md:inline">Drag or Shift + scroll to pan · Scroll to zoom</span>
       </div>
-      <div className="relative min-w-0">
-        <div ref={container} className="h-[clamp(390px,68vh,900px)] w-full"
+      <div className={`relative min-w-0 ${fullscreen ? 'min-h-0 flex-1' : ''}`}>
+        <div ref={container} className={`${fullscreen ? 'h-full' : 'h-[clamp(390px,68vh,900px)]'} w-full`}
           role="img" aria-label={`${style} chart with ${bars.length} bars`} />
         {hover && (
           <div className="pointer-events-none absolute z-10 w-max rounded-md border border-[#3b4a4d] bg-[#1e2a2e]/95 px-2 py-1 text-xs shadow-lg"

@@ -50,6 +50,14 @@ test('production serves the UI, OpenAPI, sample chart, and JSON 404', async () =
     assert.equal(prices.source, 'Sample data');
     assert.ok(prices.bars.length > 0);
 
+    const vix = await fetch(origin + '/api/v1/vix?mode=sample');
+    assert.equal(vix.status, 200);
+    const payload = await vix.json() as { source: string; session: string; asOf: string; history: unknown[] };
+    assert.equal(payload.source, 'Sample data');
+    assert.equal(payload.session, 'end of day');
+    assert.ok(payload.asOf);
+    assert.ok(payload.history.length > 1);
+
     const missing = await fetch(origin + '/api/v1/does-not-exist');
     assert.equal(missing.status, 404);
     assert.deepEqual(await missing.json(), { error: 'Unknown endpoint.' });

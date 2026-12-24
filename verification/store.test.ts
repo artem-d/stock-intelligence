@@ -4,9 +4,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { sampleBars, yahoo, type Bar } from '../apps/api/market';
-import { StockDataService } from '../apps/api/stock-data';
-import { StockStore, type Listing } from '../apps/api/stock-store';
+import { sampleBars, yahoo, type Bar } from '../apps/api/providers';
+import { MarketDataService } from '../apps/api/market-data';
+import { Store, type Listing } from '../apps/api/store';
+import type { VixBar } from '../contracts/api-contracts';
+import { parseCboeVixCsv, sampleVixBars, VixService } from '../apps/api/vix';
 import { priceStudies, rangeVwap, supportResistance, volumeByPrice, volumeProfileLevels } from '../apps/web/src/stocks/studies';
 
 function fixture(symbol: string, kind: Listing['kind'] = 'stock'): Listing {
@@ -23,7 +25,7 @@ const bar: Bar = { date: '2026-06-15', open: 10, high: 13, low: 9, close: 11, vo
 
 test('watchlists and per-list selection survive restart, and the seed is applied only once', () => {
   const temp = temporaryStore();
-  let store = new StockStore(temp.file, ['AAPL']);
+  let store = new Store(temp.file, ['AAPL']);
   try {
     store.apply({ action: 'create', name: 'Funds' });
     const id = store.workspace().activeId!;
@@ -37,7 +39,7 @@ test('watchlists and per-list selection survive restart, and the seed is applied
     assert.equal(store.workspace().selected?.symbol, 'AAPL');
     store.apply({ action: 'switch', id });
     store.close();
-    store = new StockStore(temp.file, ['AAPL']);
+    store = new Store(temp.file, ['AAPL']);
     assert.equal(store.workspace().selected?.symbol, 'BRK.B');
     assert.deepEqual(store.workspace().lists[1].instruments.map(item => item.symbol), ['SPY', 'BRK.B']);
     assert.equal(store.listing('BRK.B')?.yahoo, 'BRK-B');
@@ -47,7 +49,7 @@ test('watchlists and per-list selection survive restart, and the seed is applied
     assert.equal(store.workspace().selected?.symbol, 'AAPL');
     store.apply({ action: 'delete', id: 1 });
     store.close();
-    store = new StockStore(temp.file, ['AAPL']);
+    store = new Store(temp.file, ['AAPL']);
     assert.deepEqual(store.workspace(), { activeId: null, selected: null, lists: [] });
     assert.equal(store.listing('SPY')?.symbol, 'SPY');
   } finally {
@@ -59,7 +61,7 @@ test('watchlists and per-list selection survive restart, and the seed is applied
 test('daily prices upsert, survive restart, and remain separate by provider and sample mode', async context => {
   const temp = temporaryStore();
   const instrument = fixture('UNIT');
-  let store = new StockStore(temp.file, []);
+  let store = new Store(temp.file, []);
   try {
     store.saveBars(instrument, 'Twelve Data', [bar]);
     store.saveBars(instrument, 'Twelve Data', [{ ...bar, close: 12 }]);
@@ -68,14 +70,14 @@ test('daily prices upsert, survive restart, and remain separate by provider and 
     const sqlite = new DatabaseSync(temp.file);
     sqlite.exec('UPDATE price_refreshes SET fetched_at = 0');
     sqlite.close();
-    store = new StockStore(temp.file, []);
+    store = new Store(temp.file, []);
     assert.deepEqual(store.cachedBars('UNIT', 'Twelve Data')?.bars.map(item => item.close), [12]);
     assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance')?.bars.map(item => item.close), [10.5]);
 
     context.mock.method(globalThis, 'fetch', () => { throw new Error('Provider offline'); });
     const yahooRequest = context.mock.method(yahoo, 'chart', () => { throw new Error('Provider offline'); });
     const yahooSearch = context.mock.method(yahoo, 'search', () => { throw new Error('Provider offline'); });
-    const data = new StockDataService(store, { credits: 8, twelveDataKey: 'fixture' });
+    const data = new MarketDataService(store, { credits: 8, twelveDataKey: 'fixture' });
     assert.equal((await data.prices(instrument, 'sample')).source, 'Sample data');
     assert.deepEqual((await data.search('UNIT', 'sample')).instruments.map(item => item.symbol), ['UNIT']);
     assert.equal(yahooRequest.mock.callCount(), 0);
@@ -101,7 +103,7 @@ test('daily prices upsert, survive restart, and remain separate by provider and 
 
     const withoutKey = fixture('FORMER');
     store.saveBars(withoutKey, 'Twelve Data', [bar]);
-    const saved = await new StockDataService(store, { credits: 8 }).prices(withoutKey, 'market');
+    const saved = await new MarketDataService(store, { credits: 8 }).prices(withoutKey, 'market');
     assert.equal(saved.source, 'Twelve Data');
     assert.equal(saved.stale, true);
   } finally {
@@ -118,10 +120,10 @@ test('Twelve Data uses the listing MIC and rejects a mismatched response', async
       values: [{ ...bar, datetime: bar.date }],
     })));
   });
-  const store = new StockStore(':memory:', []);
+  const store = new Store(':memory:', []);
   try {
     const yahooRequest = context.mock.method(yahoo, 'chart', () => { throw new Error('Provider offline'); });
-    await assert.rejects(new StockDataService(store, { credits: 8, twelveDataKey: 'fixture' }).prices(fixture('VENUE'), 'market'), /could not load VENUE/);
+    await assert.rejects(new MarketDataService(store, { credits: 8, twelveDataKey: 'fixture' }).prices(fixture('VENUE'), 'market'), /could not load VENUE/);
     assert.equal(fetch.mock.callCount(), 1);
     assert.equal(yahooRequest.mock.callCount(), 1);
     assert.equal(store.cachedBars('VENUE', 'Twelve Data'), undefined);
@@ -135,7 +137,7 @@ test('weekly and monthly bars stay separate from daily bars and survive an earli
   const instrument = fixture('UNIT');
   const weekly: Bar = { ...bar, date: '2026-06-12', close: 20 };
   const monthly: Bar = { ...bar, date: '2026-06-01', close: 30 };
-  let store = new StockStore(temp.file, []);
+  let store = new Store(temp.file, []);
   try {
     store.saveBars(instrument, 'Yahoo Finance', [bar]);
     store.saveBars(instrument, 'Yahoo Finance', [weekly], '1week');
@@ -168,7 +170,7 @@ test('weekly and monthly bars stay separate from daily bars and survive an earli
     `);
     sqlite.close();
 
-    store = new StockStore(temp.file, []);
+    store = new Store(temp.file, []);
     assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance')?.bars.map(item => item.close), [11]);
     assert.equal(store.cachedBars('UNIT', 'Yahoo Finance', '1week'), undefined);
     store.saveBars(instrument, 'Yahoo Finance', [weekly], '1week');
@@ -208,7 +210,7 @@ test('hourly timestamps stay separate and a v2 database keeps daily history', ()
   const temp = temporaryStore();
   const instrument = fixture('UNIT');
   const hourly: Bar = { ...bar, date: '2026-06-15T14:30:00.000Z', close: 15 };
-  let store = new StockStore(temp.file, []);
+  let store = new Store(temp.file, []);
   try {
     store.saveBars(instrument, 'Yahoo Finance', [bar]);
     store.saveBars(instrument, 'Yahoo Finance', [hourly], '1hour');
@@ -239,7 +241,7 @@ test('hourly timestamps stay separate and a v2 database keeps daily history', ()
     `);
     sqlite.close();
 
-    store = new StockStore(temp.file, []);
+    store = new Store(temp.file, []);
     assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance')?.bars.map(item => item.close), [11]);
     assert.equal(store.cachedBars('UNIT', 'Yahoo Finance', '1hour'), undefined);
     store.saveBars(instrument, 'Yahoo Finance', [hourly], '1hour');
@@ -256,7 +258,7 @@ test('15-minute timestamps stay separate and a v3 database keeps hourly history'
   const instrument = fixture('UNIT');
   const hourly: Bar = { ...bar, date: '2026-06-15T14:30:00.000Z', close: 15 };
   const fifteen: Bar = { ...bar, date: '2026-06-15T14:45:00.000Z', close: 16 };
-  let store = new StockStore(temp.file, []);
+  let store = new Store(temp.file, []);
   try {
     store.saveBars(instrument, 'Yahoo Finance', [bar]);
     store.saveBars(instrument, 'Yahoo Finance', [hourly], '1hour');
@@ -287,13 +289,93 @@ test('15-minute timestamps stay separate and a v3 database keeps hourly history'
     `);
     sqlite.close();
 
-    store = new StockStore(temp.file, []);
+    store = new Store(temp.file, []);
     assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance')?.bars.map(item => item.close), [11]);
     assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance', '1hour')?.bars.map(item => item.close), [15]);
     assert.equal(store.cachedBars('UNIT', 'Yahoo Finance', '15min'), undefined);
     store.saveBars(instrument, 'Yahoo Finance', [fifteen], '15min');
     assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance', '15min')?.bars.map(item => item.close), [16]);
     assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance', '1hour')?.bars.map(item => item.close), [15]);
+  } finally {
+    store.close();
+    temp.remove();
+  }
+});
+
+test('Cboe VIX history parses, persists, and survives restart', async context => {
+  const csv = [
+    'DATE,OPEN,HIGH,LOW,CLOSE',
+    '12/21/2026,17.740000,17.940000,16.850000,17.000000',
+    '12/22/2026,17.500000,18.220000,17.080000,17.350000',
+    '12/23/2026,17.260000,17.500000,15.680000,15.680000',
+  ].join('\n');
+  assert.deepEqual(parseCboeVixCsv(csv).map(bar => [bar.date, bar.close]), [
+    ['2026-12-21', 17], ['2026-12-22', 17.35], ['2026-12-23', 15.68],
+  ]);
+
+  const temp = temporaryStore();
+  let store = new Store(temp.file, []);
+  try {
+    const bars = parseCboeVixCsv(csv);
+    store.saveVix(bars);
+    store.saveVix(bars.map(bar => bar.date === '2026-12-23' ? { ...bar, close: 15.7 } : bar));
+    store.close();
+    store = new Store(temp.file, []);
+    assert.deepEqual(store.cachedVix()?.bars.map(item => item.close), [17, 17.35, 15.7]);
+
+    const sample = await new VixService(store).daily('sample');
+    assert.equal(sample.source, 'Sample data');
+    assert.equal(sample.session, 'end of day');
+    assert.equal(sample.asOf, sampleVixBars().at(-1)?.date);
+    assert.equal(store.cachedVix()?.bars.at(-1)?.close, 15.7);
+
+    const expire = new DatabaseSync(temp.file);
+    expire.exec('UPDATE vix_refreshes SET fetched_at = 0');
+    expire.close();
+    context.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(csv)));
+    const live = await new VixService(store).daily('market');
+    assert.equal(live.source, 'Cboe');
+    assert.equal(live.asOf, '2026-12-23');
+    assert.equal(live.close, 15.68);
+    assert.equal(live.previousClose, 17.35);
+    assert.ok(Math.abs(live.change - (15.68 - 17.35)) < 1e-9);
+
+    const sqlite = new DatabaseSync(temp.file);
+    sqlite.exec('UPDATE vix_refreshes SET fetched_at = 0');
+    sqlite.close();
+    context.mock.method(globalThis, 'fetch', () => { throw new Error('Cboe offline'); });
+    const stale = await new VixService(store).daily('yahoo');
+    assert.equal(stale.source, 'Cboe');
+    assert.equal(stale.stale, true);
+    assert.equal(stale.asOf, '2026-12-23');
+  } finally {
+    store.close();
+    temp.remove();
+  }
+});
+
+test('a v4 database keeps price history and gains VIX tables', () => {
+  const temp = temporaryStore();
+  const instrument = fixture('UNIT');
+  const vix: VixBar = { date: '2026-12-23', open: 17.26, high: 17.5, low: 15.68, close: 15.68 };
+  let store = new Store(temp.file, []);
+  try {
+    store.saveBars(instrument, 'Yahoo Finance', [bar]);
+    store.saveVix([
+      { date: '2026-12-22', open: 17.5, high: 18.22, low: 17.08, close: 17.35 },
+      vix,
+    ]);
+    store.close();
+
+    const sqlite = new DatabaseSync(temp.file);
+    sqlite.exec('DROP TABLE vix_bars; DROP TABLE vix_refreshes; PRAGMA user_version = 4;');
+    sqlite.close();
+
+    store = new Store(temp.file, []);
+    assert.deepEqual(store.cachedBars('UNIT', 'Yahoo Finance')?.bars.map(item => item.close), [11]);
+    assert.equal(store.cachedVix(), undefined);
+    store.saveVix([vix, { date: '2026-12-22', open: 17.5, high: 18.22, low: 17.08, close: 17.35 }]);
+    assert.deepEqual(store.cachedVix()?.bars.map(item => item.close), [17.35, 15.68]);
   } finally {
     store.close();
     temp.remove();
