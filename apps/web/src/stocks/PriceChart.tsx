@@ -36,8 +36,8 @@ export function ChartIntervalControl({ interval, onChange }: {
 export function ReloadButton({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled} aria-label="Reload"
-      className="rounded-md border border-[#36483f] p-1.5 text-[#c6d6ce] hover:bg-[#24362f] disabled:opacity-40">
-      <RefreshCw size={14} aria-hidden="true" />
+      className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-[#83ddb6] bg-[#1d3a30] text-[#d9f2e9] hover:bg-[#275244] disabled:opacity-40">
+      <RefreshCw size={16} aria-hidden="true" />
     </button>
   );
 }
