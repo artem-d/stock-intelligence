@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process';
 import { forecastScript } from './config.js';
-import type { Bar } from './market.js';
+import type { Bar } from './providers.js';
 
-export function stockIndicators(bars: Bar[]) {
+export function barIndicators(bars: Bar[]) {
   let atr = 0;
   return bars.map((bar, index) => {
     const previousClose = bars[index - 1]?.close ?? bar.close;
@@ -26,7 +26,7 @@ export class ForecastBusyError extends Error {
   }
 }
 
-export async function runForecast(python: string, rows: ReturnType<typeof stockIndicators>) {
+export async function runForecast(python: string, rows: ReturnType<typeof barIndicators>) {
   if (running) throw new ForecastBusyError();
   const { PATH, SystemRoot, LANG } = process.env;
   return new Promise<{ trend: string; asOf: string } | { error: string }>((resolve, reject) => {

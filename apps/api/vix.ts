@@ -1,12 +1,10 @@
 import type { MarketMode } from '../../contracts/market-mode.js';
-import type { VixData } from '../../contracts/stock-contracts.js';
-import { StockStore, type VixBar } from './store.js';
+import type { VixBar, VixData } from '../../contracts/api-contracts.js';
+import { Store } from './store.js';
 
 export const cboeVixHistoryUrl = 'https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv';
 export const vixHistoryLimit = 90;
 export const vixFreshness = 60 * 60_000;
-
-const sampleCount = 120;
 
 export function parseCboeVixCsv(csv: string): VixBar[] {
   const bars: VixBar[] = [];
@@ -27,8 +25,8 @@ export function parseCboeVixCsv(csv: string): VixBar[] {
 export function sampleVixBars(): VixBar[] {
   const date = new Date(Date.UTC(2026, 1, 27));
   const bars: VixBar[] = [];
-  while (bars.length < sampleCount) {
-    const index = sampleCount - bars.length;
+  while (bars.length < vixHistoryLimit) {
+    const index = vixHistoryLimit - bars.length;
     const close = 16.4 + 3.2 * Math.sin(index / 7) + 1.1 * Math.cos(index / 3.4);
     const open = close * (1 + 0.012 * Math.sin(index * 0.7));
     bars.push({
@@ -56,7 +54,7 @@ export async function fetchCboeVixHistory(): Promise<VixBar[]> {
   return bars;
 }
 
-function snapshot(source: VixData['source'], bars: VixBar[], stale?: true): VixData {
+function vixPayload(source: VixData['source'], bars: VixBar[], stale?: true): VixData {
   const history = bars.slice(-vixHistoryLimit);
   const latest = history.at(-1);
   const previous = history.at(-2);
@@ -75,13 +73,13 @@ function snapshot(source: VixData['source'], bars: VixBar[], stale?: true): VixD
   };
 }
 
-export class VixDataService {
+export class VixService {
   private pending?: Promise<VixData>;
 
-  constructor(private store: StockStore) {}
+  constructor(private store: Store) {}
 
-  vix(mode: MarketMode): Promise<VixData> {
-    if (mode === 'sample') return Promise.resolve(snapshot('Sample data', sampleVixBars()));
+  daily(mode: MarketMode): Promise<VixData> {
+    if (mode === 'sample') return Promise.resolve(vixPayload('Sample data', sampleVixBars()));
     if (this.pending) return this.pending;
     const work = this.load().finally(() => { this.pending = undefined; });
     this.pending = work;
@@ -91,15 +89,16 @@ export class VixDataService {
   private async load(): Promise<VixData> {
     const saved = this.store.cachedVix();
     if (saved?.bars.length && Date.now() - saved.fetchedAt < vixFreshness) {
-      return snapshot('Cboe', saved.bars);
+      return vixPayload('Cboe', saved.bars);
     }
     try {
       const persisted = this.store.saveVix(await fetchCboeVixHistory());
-      if (persisted) return snapshot('Cboe', persisted);
+      const bars = persisted ?? this.store.cachedVix()?.bars;
+      if (bars?.length) return vixPayload('Cboe', bars);
     } catch {
       // Fall through to stored history when Cboe is unavailable.
     }
-    if (saved?.bars.length) return snapshot('Cboe', saved.bars, true);
+    if (saved?.bars.length) return vixPayload('Cboe', saved.bars, true);
     throw new Error('Cboe could not load VIX history.');
   }
 }

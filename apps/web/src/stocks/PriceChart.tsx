@@ -5,7 +5,7 @@ import {
   type IChartApi, type ISeriesApi, type SeriesType, type Time,
 } from 'lightweight-charts';
 import type { BarInterval } from '../../../../contracts/market-mode';
-import type { Earnings, StockData } from '../../../../contracts/stock-contracts';
+import type { Earnings, StockData } from '../../../../contracts/api-contracts';
 import { bandFill, earningsMarkers } from './chart-overlays';
 import { chartTime, formatChartTime, futureTimes, rightPad, sessionDate } from './chart-time';
 import { emaPeriod, priceStudies, rangeVwap, smaPeriod, supportResistance } from './studies';
@@ -111,7 +111,7 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
   const [enabled, setEnabled] = useState<Study[]>(['sma', 'ema', 'bands', 'levels', 'volume', 'profile', 'earnings']);
   const [visible, setVisible] = useState<{ from: Time; to: Time } | null>(null);
   const [hover, setHover] = useState<Hover | null>(null);
-  const panel = useRef<HTMLDivElement>(null);
+  const chartShell = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const data = useMemo(() => priceStudies(bars), [bars]);
   const hasVolume = bars.some(bar => bar.volume && bar.volume > 0);
@@ -352,9 +352,9 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
   }
 
   useEffect(() => {
-    const sync = () => setFullscreen(document.fullscreenElement === panel.current);
+    const sync = () => setFullscreen(document.fullscreenElement === chartShell.current);
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && fullscreen && document.fullscreenElement !== panel.current) setFullscreen(false);
+      if (event.key === 'Escape' && fullscreen && document.fullscreenElement !== chartShell.current) setFullscreen(false);
     };
     document.addEventListener('fullscreenchange', sync);
     document.addEventListener('keydown', onKey);
@@ -365,7 +365,7 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
   }, [fullscreen]);
 
   async function toggleFullscreen() {
-    const element = panel.current;
+    const element = chartShell.current;
     if (!element) return;
     if (fullscreen || document.fullscreenElement === element) {
       if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
@@ -381,7 +381,7 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
   }
 
   return (
-    <div ref={panel} className={fullscreen
+    <div ref={chartShell} className={fullscreen
       ? 'fixed inset-0 z-40 flex flex-col bg-[#121a1d] p-3 sm:p-4'
       : undefined}>
       <div className="mb-2 flex flex-wrap items-center gap-2">

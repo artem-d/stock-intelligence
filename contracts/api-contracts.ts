@@ -93,3 +93,4 @@ export type StockData = z.infer<typeof stockSchema>;
 export type Forecast = z.infer<typeof forecastSchema>;
 export type Earnings = z.infer<typeof earningsSchema>;
 export type VixData = z.infer<typeof vixSchema>;
+export type VixBar = z.infer<typeof vixBarSchema>;

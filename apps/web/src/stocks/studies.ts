@@ -1,4 +1,4 @@
-import type { StockData } from '../../../../contracts/stock-contracts';
+import type { StockData } from '../../../../contracts/api-contracts';
 
 type Bar = StockData['bars'][number];
 type Point = { time: string; value: number };

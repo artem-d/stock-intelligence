@@ -1,12 +1,21 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { Instrument, Workspace, WorkspaceChange } from '../../contracts/stock-contracts.js';
+import type { Instrument, VixBar, Workspace, WorkspaceChange } from '../../contracts/api-contracts.js';
 import type { LiveProvider } from '../../contracts/market-mode.js';
-import { historyLimit, type Bar, type Interval } from './market.js';
+import { historyLimit, type Bar, type Interval } from './providers.js';
 
 export type Listing = Instrument & { yahoo: string; twelve: string; mic: string };
-export type VixBar = { date: string; open: number; high: number; low: number; close: number };
+
+const vixHistoryLimit = 90;
+const vixTablesSql = `
+  CREATE TABLE IF NOT EXISTS vix_bars (
+    date TEXT PRIMARY KEY, open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS vix_refreshes (
+    id INTEGER PRIMARY KEY CHECK(id = 1), fetched_at INTEGER NOT NULL
+  ) STRICT;
+`;
 
 const seedNames: Record<string, string> = {
   AAPL: 'Apple', MSFT: 'Microsoft', NVDA: 'NVIDIA', AMZN: 'Amazon', GOOGL: 'Alphabet',
@@ -14,7 +23,7 @@ const seedNames: Record<string, string> = {
   LLY: 'Eli Lilly', XOM: 'Exxon Mobil', COST: 'Costco Wholesale',
 };
 
-export class StockStore {
+export class Store {
   private db: DatabaseSync;
 
   constructor(file: string, seed: string[]) {
@@ -26,7 +35,7 @@ export class StockStore {
         let version = this.schemaVersion();
         if (version === 5) return;
         if (version !== 0 && (version < 1 || version > 5)) {
-          throw new Error('Unsupported stock database schema version.');
+          throw new Error('Unsupported database schema version.');
         }
         if (version === 0) {
           this.createCurrentSchema(seed);
@@ -90,13 +99,8 @@ export class StockStore {
         interval TEXT NOT NULL CHECK(interval IN ('15min', '1hour', '1day', '1week', '1month')), fetched_at INTEGER NOT NULL,
         PRIMARY KEY(symbol, provider, interval)
       ) STRICT;
-      CREATE TABLE vix_bars (
-        date TEXT PRIMARY KEY, open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL
-      ) STRICT;
-      CREATE TABLE vix_refresh (
-        id INTEGER PRIMARY KEY CHECK(id = 1), fetched_at INTEGER NOT NULL
-      ) STRICT;
     `);
+    this.db.exec(vixTablesSql);
     this.db.prepare('INSERT INTO watchlists (id, name, selected) VALUES (1, ?, NULL)').run('Default');
     for (const symbol of seed) {
       const mic = ['JPM', 'V', 'LLY', 'XOM'].includes(symbol) ? 'XNYS' : 'XNGS';
@@ -185,15 +189,8 @@ export class StockStore {
   }
 
   private migrateToVix() {
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS vix_bars (
-        date TEXT PRIMARY KEY, open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL
-      ) STRICT;
-      CREATE TABLE IF NOT EXISTS vix_refresh (
-        id INTEGER PRIMARY KEY CHECK(id = 1), fetched_at INTEGER NOT NULL
-      ) STRICT;
-      PRAGMA user_version = 5;
-    `);
+    this.db.exec(vixTablesSql);
+    this.db.exec('PRAGMA user_version = 5');
   }
 
   private transaction<T>(run: () => T): T {
@@ -340,11 +337,11 @@ export class StockStore {
   }
 
   cachedVix() {
-    const row = this.db.prepare('SELECT fetched_at FROM vix_refresh WHERE id = 1').get();
+    const row = this.db.prepare('SELECT fetched_at FROM vix_refreshes WHERE id = 1').get();
     if (!row) return undefined;
-    const bars = this.db.prepare(`
-      SELECT date, open, high, low, close FROM vix_bars ORDER BY date
-    `).all() as VixBar[];
+    const bars = (this.db.prepare(`
+      SELECT date, open, high, low, close FROM vix_bars ORDER BY date DESC LIMIT ?
+    `).all(vixHistoryLimit) as VixBar[]).reverse();
     return { fetchedAt: Number(row.fetched_at), bars };
   }
 
@@ -353,13 +350,21 @@ export class StockStore {
       const latest = this.db.prepare('SELECT date FROM vix_bars ORDER BY date DESC LIMIT 1').get()?.date as string | undefined;
       const incoming = bars.reduce((date, bar) => bar.date > date ? bar.date : date, '');
       if (!incoming || (latest && incoming < latest)) return undefined;
+      const stored = new Map((this.db.prepare(`
+        SELECT date, open, high, low, close FROM vix_bars
+      `).all() as VixBar[]).map(bar => [bar.date, bar]));
       const upsert = this.db.prepare(`
         INSERT INTO vix_bars VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(date) DO UPDATE SET open = excluded.open, high = excluded.high,
         low = excluded.low, close = excluded.close
       `);
-      for (const bar of bars) upsert.run(bar.date, bar.open, bar.high, bar.low, bar.close);
-      this.db.prepare('INSERT OR REPLACE INTO vix_refresh VALUES (1, ?)').run(Date.now());
+      for (const bar of bars) {
+        const current = stored.get(bar.date);
+        if (current && current.open === bar.open && current.high === bar.high
+          && current.low === bar.low && current.close === bar.close) continue;
+        upsert.run(bar.date, bar.open, bar.high, bar.low, bar.close);
+      }
+      this.db.prepare('INSERT OR REPLACE INTO vix_refreshes VALUES (1, ?)').run(Date.now());
       return this.cachedVix()!.bars;
     });
   }

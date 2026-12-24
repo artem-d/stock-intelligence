@@ -6,9 +6,9 @@ import test from 'node:test';
 import { createServer } from 'vite';
 import { buildApp } from '../apps/api/app';
 import { webRoot } from '../apps/api/config';
-import { WATCHLIST } from '../apps/api/market';
-import { StockStore, type Listing } from '../apps/api/store';
-import type { Bar } from '../apps/api/market';
+import { WATCHLIST } from '../apps/api/providers';
+import { Store, type Listing } from '../apps/api/store';
+import type { Bar } from '../apps/api/providers';
 
 const port = 3000;
 const host = '127.0.0.1:' + port;
@@ -159,7 +159,7 @@ test('an existing SQLite workspace keeps watchlists, selections, and price histo
   const directory = mkdtempSync(path.join(tmpdir(), 'stock-fastify-'));
   const original = path.join(directory, 'workspace.sqlite');
   const copy = path.join(directory, 'workspace-copy.sqlite');
-  const store = new StockStore(original, WATCHLIST);
+  const store = new Store(original, WATCHLIST);
   try {
     store.apply({ action: 'create', name: 'Funds' });
     const id = store.workspace().activeId!;
@@ -177,7 +177,7 @@ test('an existing SQLite workspace keeps watchlists, selections, and price histo
       assert.deepEqual(first.json().lists[1].instruments.map((item: { symbol: string }) => item.symbol), ['SPY']);
     });
 
-    const restored = new StockStore(copy, WATCHLIST);
+    const restored = new Store(copy, WATCHLIST);
     try {
       assert.equal(restored.workspace().selected?.symbol, 'SPY');
       assert.deepEqual(restored.cachedBars('SPY', 'Yahoo Finance')?.bars.map(item => item.close), [11]);

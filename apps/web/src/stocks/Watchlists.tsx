@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import type { MarketMode } from '../../../../contracts/market-mode';
-import type { Instrument, Workspace, WorkspaceChange } from '../../../../contracts/stock-contracts';
-import { stockRequest, withMode } from './stock-client';
+import type { Instrument, Workspace, WorkspaceChange } from '../../../../contracts/api-contracts';
+import { apiRequest, withMode } from './api-client';
 
 const control = 'rounded-md border border-[#36483f] px-2.5 py-1 text-xs text-[#c6d6ce] hover:bg-[#24362f] disabled:opacity-40';
 const field = 'min-w-0 rounded-md border border-[#36483f] bg-[#17231e] px-2.5 py-1.5 text-sm text-[#e9f4ee]';
@@ -29,7 +29,7 @@ export default function Watchlists({ workspace, mode, busy, change }: {
     if (!term) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      stockRequest<{ instruments: Instrument[]; limited?: boolean }>(
+      apiRequest<{ instruments: Instrument[]; limited?: boolean }>(
         withMode('/instruments?q=' + encodeURIComponent(term), mode), { signal: controller.signal },
       ).then(data => setResult({ key, ...data })).catch(error => {
         if (!controller.signal.aborted) setResult({ key, instruments: [], error: error.message });

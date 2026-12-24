@@ -20,7 +20,7 @@ The repository keeps one root npm manifest and lockfile.
 | `verification/` | Pre-build checks and production smoke checks |
 | `specs/BUILD_PLAN.md` | Current build plan and chart references |
 
-The browser talks to the versioned API under `/api/v1`. That includes market mode, watchlists, instrument search, stock history and forecast, earnings, rotation data, and the [OpenAPI document](http://127.0.0.1:3000/api/v1/openapi.json). Unknown API routes return a JSON 404.
+The browser talks to the versioned API under `/api/v1`. That includes market mode, watchlists, instrument search, stock history and forecast, earnings, daily VIX, rotation data, and the [OpenAPI document](http://127.0.0.1:3000/api/v1/openapi.json). Unknown API routes return a JSON 404.
 
 ## Run locally
 

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChartLine, RefreshCw } from 'lucide-react';
 import { barInterval, type BarInterval, type MarketMode } from '../../../../contracts/market-mode';
-import type { Earnings, Forecast, StockData, VixData, Workspace, WorkspaceChange } from '../../../../contracts/stock-contracts';
+import type { Earnings, Forecast, StockData, VixData, Workspace, WorkspaceChange } from '../../../../contracts/api-contracts';
 import PriceChart, { ChartIntervalControl } from './PriceChart';
 import VixContext from './VixContext';
 import Watchlists from './Watchlists';
 import { chartTime, formatChartTime } from './chart-time';
-import { stockRequest, withMode } from './stock-client';
+import { apiRequest, withMode } from './api-client';
 
 function ForecastPanel({ symbol, mode }: { symbol: string; mode: MarketMode }) {
   const [forecast, setForecast] = useState<Forecast>();
@@ -23,7 +23,7 @@ function ForecastPanel({ symbol, mode }: { symbol: string; mode: MarketMode }) {
     setForecast(undefined);
     setMessage('');
     try {
-      setForecast(await stockRequest<Forecast>(withMode(`/stocks/${encodeURIComponent(symbol)}/forecast`, mode), { signal: controller.signal }));
+      setForecast(await apiRequest<Forecast>(withMode(`/stocks/${encodeURIComponent(symbol)}/forecast`, mode), { signal: controller.signal }));
     } catch (error) {
       if (!controller.signal.aborted) setMessage((error as Error).message);
     } finally {
@@ -86,7 +86,7 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
   useEffect(() => {
     const controller = new AbortController();
     const revision = workspaceRevision.current;
-    stockRequest<Workspace>('/api/v1/workspace', { signal: controller.signal })
+    apiRequest<Workspace>('/api/v1/workspace', { signal: controller.signal })
       .then(next => { if (!controller.signal.aborted && revision === workspaceRevision.current) setWorkspace(next); })
       .catch(error => { if (!controller.signal.aborted && revision === workspaceRevision.current) setWorkspaceError(error.message); });
     return () => controller.abort();
@@ -102,7 +102,7 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
       pending = true;
       lastCheck = Date.now();
       try {
-        const next = await stockRequest<StockData>(withMode('/stocks/' + encodeURIComponent(symbol!), mode, interval), {
+        const next = await apiRequest<StockData>(withMode('/stocks/' + encodeURIComponent(symbol!), mode, interval), {
           signal: controller.signal, cache: 'no-cache',
         });
         if (!controller.signal.aborted) {
@@ -139,7 +139,7 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
 
   useEffect(() => {
     const controller = new AbortController();
-    stockRequest<VixData>(withMode('/vix', mode), { signal: controller.signal, cache: 'no-cache' })
+    apiRequest<VixData>(withMode('/vix', mode), { signal: controller.signal, cache: 'no-cache' })
       .then(data => { if (!controller.signal.aborted) setVix({ key: mode, data }); })
       .catch(error => {
         if (!controller.signal.aborted) {
@@ -153,7 +153,7 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
     if (!symbol || kind !== 'stock') return;
     const controller = new AbortController();
     const earningsKey = `${symbol}:${mode}`;
-    stockRequest<Earnings>(withMode('/stocks/' + encodeURIComponent(symbol) + '/earnings', mode), { signal: controller.signal })
+    apiRequest<Earnings>(withMode('/stocks/' + encodeURIComponent(symbol) + '/earnings', mode), { signal: controller.signal })
       .then(history => { if (!controller.signal.aborted) setEarnings({ key: earningsKey, history }); })
       .catch(error => { if (!controller.signal.aborted) setEarnings({ key: earningsKey, error: error.message }); });
     return () => controller.abort();
@@ -166,7 +166,7 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
     setBusy(true);
     setWorkspaceError('');
     try {
-      const next = await stockRequest<Workspace>(withMode('/workspace', mode), {
+      const next = await apiRequest<Workspace>(withMode('/workspace', mode), {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action),
       });
       setWorkspace(next);
