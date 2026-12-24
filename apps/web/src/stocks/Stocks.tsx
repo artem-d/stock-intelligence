@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChartLine, RefreshCw } from 'lucide-react';
+import { ChartLine } from 'lucide-react';
 import { barInterval, type BarInterval, type MarketMode } from '../../../../contracts/market-mode';
 import type { Earnings, Forecast, StockData, VixData, Workspace, WorkspaceChange } from '../../../../contracts/api-contracts';
-import PriceChart, { ChartIntervalControl } from './PriceChart';
+import PriceChart, { ChartIntervalControl, ReloadButton } from './PriceChart';
 import VixContext from './VixContext';
 import Watchlists from './Watchlists';
 import { chartTime, formatChartTime } from './chart-time';
@@ -187,6 +187,12 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs }: {
     localStorage.setItem('bar-interval', next);
   }
 
+  function reload() {
+    setWorkspaceError('');
+    setRefresh(count => count + 1);
+    reloadPrices.current?.();
+  }
+
   const last = stock?.bars.at(-1);
   const previous = stock?.bars.at(-2);
   const priceChange = last && previous ? last.close - previous.close : undefined;
@@ -194,13 +200,7 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs }: {
   const vixResult = vix?.key === mode ? vix : undefined;
   return (
     <main className="min-h-screen w-full px-4 pb-12 sm:px-6">
-      <div className="flex flex-wrap items-center justify-end gap-2 border-b border-[#25302b] py-2.5">
-        <button type="button" onClick={() => { setWorkspaceError(''); setRefresh(count => count + 1); reloadPrices.current?.(); }} disabled={busy}
-          aria-label="Reload" className="rounded-md border border-[#36483f] p-1.5 text-[#c6d6ce] hover:bg-[#24362f] disabled:opacity-40">
-          <RefreshCw size={14} aria-hidden="true" />
-        </button>
-      </div>
-      {(workspaceError || connectionError) && <p role="alert" className="mt-4 text-sm text-amber-300">{workspaceError || connectionError}</p>}
+      {(workspaceError || connectionError) && <p role="alert" className="pt-3 text-sm text-amber-300">{workspaceError || connectionError}</p>}
       {workspace ? (
         <div className="grid gap-3 pt-3 md:grid-cols-[15rem_minmax(0,1fr)]">
           <Watchlists workspace={workspace} mode={mode} busy={busy} change={change} />
@@ -222,6 +222,7 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs }: {
                   <PriceChart key={key} bars={stock.bars} earnings={earningsResult?.history}
                     earningsError={earningsResult?.error} showEarnings={kind === 'stock'}
                     interval={interval} onIntervalChange={changeInterval}
+                    onReload={reload} reloadDisabled={busy}
                     quote={{
                       name: workspace.selected?.name ?? symbol,
                       ticker: symbol,
@@ -241,8 +242,9 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs }: {
                     }} />
                 ) : (
                   <>
-                    <div className="mb-2">
+                    <div className="mb-2 flex items-center gap-2">
                       <ChartIntervalControl interval={interval} onChange={changeInterval} />
+                      <ReloadButton onClick={reload} disabled={busy} />
                     </div>
                     <p className="grid min-h-56 place-items-center p-4 text-center text-sm text-[#a2b4aa]" role="status">
                       {result?.error ?? 'Loading prices…'}
