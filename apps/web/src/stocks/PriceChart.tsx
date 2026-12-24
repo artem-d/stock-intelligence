@@ -93,9 +93,20 @@ function updateVwap(series: ISeriesApi<'Line'>, bars: Bars) {
   }
 }
 
-export default function PriceChart({ bars, earnings, earningsError, showEarnings, interval, onIntervalChange }: {
+export type ChartQuote = {
+  name: string;
+  ticker: string;
+  source?: string;
+  time?: string;
+  price?: string;
+  change?: string;
+  changePositive?: boolean;
+  stats?: { label: string; value: string }[];
+};
+
+export default function PriceChart({ bars, earnings, earningsError, showEarnings, interval, onIntervalChange, quote }: {
   bars: Bars; earnings?: Earnings; earningsError?: string; showEarnings: boolean;
-  interval: BarInterval; onIntervalChange: (value: string) => void;
+  interval: BarInterval; onIntervalChange: (value: string) => void; quote?: ChartQuote;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi>(null);
@@ -435,6 +446,34 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
       <div className={`relative min-w-0 ${fullscreen ? 'min-h-0 flex-1' : ''}`}>
         <div ref={container} className={`${fullscreen ? 'h-full' : 'h-[clamp(390px,68vh,900px)]'} w-full`}
           role="img" aria-label={`${style} chart with ${bars.length} bars`} />
+        {quote && (
+          <div className="pointer-events-none absolute left-1.5 top-1.5 z-[5] max-w-[min(100%-3.5rem,32rem)] rounded-md bg-[#101719]/80 px-2 py-1.5 shadow-sm backdrop-blur-[2px] sm:left-2 sm:top-2">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <p className="text-sm font-semibold text-[#e9f4ee]">{quote.name}</p>
+              <p className="text-[11px] text-[#a2b4aa]">
+                {quote.ticker}{quote.source && ' · ' + quote.source}{quote.time && ' · ' + quote.time}
+              </p>
+            </div>
+            {quote.price && (
+              <p className="mt-0.5 flex flex-wrap items-baseline gap-2 font-mono text-sm font-semibold text-[#dbe9e5]">
+                {quote.price}
+                {quote.change && (
+                  <span className={quote.changePositive ? 'text-[#83ddb6]' : 'text-[#f38e85]'}>{quote.change}</span>
+                )}
+              </p>
+            )}
+            {quote.stats && quote.stats.length > 0 && (
+              <dl className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] sm:text-[11px]">
+                {quote.stats.map(({ label, value }) => (
+                  <div key={label} className="flex items-baseline gap-1">
+                    <dt className="text-[#a2b4aa]">{label}</dt>
+                    <dd className="font-mono font-semibold text-[#e9f4ee]">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </div>
+        )}
         {hover && (
           <div className="pointer-events-none absolute z-10 w-max rounded-md border border-[#3b4a4d] bg-[#1e2a2e]/95 px-2 py-1 text-xs shadow-lg"
             style={{
