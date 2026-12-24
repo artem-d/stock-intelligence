@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, ChartNoAxesCombined, Grid2X2, Orbit } from 'lucide-react';
+import { Activity, ChartNoAxesCombined, Grid2X2, Orbit, RefreshCw } from 'lucide-react';
 import { marketMode, type MarketMode } from '../../../contracts/market-mode';
 import './index.css';
 
@@ -18,9 +18,23 @@ function activePage() {
   return tabs.find(tab => '#' + tab.id === window.location.hash)?.id ?? 'stocks';
 }
 
+const autoCheckOptions = [
+  { ms: 5_000, label: '5s' },
+  { ms: 30_000, label: '30s' },
+  { ms: 60_000, label: '1m' },
+] as const;
+
+function autoCheckMs(value: string | null) {
+  const parsed = Number(value);
+  return autoCheckOptions.some(option => option.ms === parsed) ? parsed : 30_000;
+}
+
 function App() {
   const [page, setPage] = useState(activePage);
   const [mode, setMode] = useState(() => marketMode(localStorage.getItem('market-mode')));
+  const [autoCheck, setAutoCheck] = useState(() => autoCheckMs(localStorage.getItem('auto-check-ms')));
+  const [reloadToken, setReloadToken] = useState(0);
+  const [fetching, setFetching] = useState(false);
   const [market, setMarket] = useState<{ source: string }>();
   const [error, setError] = useState('');
   const selectorMode = mode === 'market' && market?.source === 'Yahoo Finance' ? 'yahoo' : mode;
@@ -49,6 +63,12 @@ function App() {
     localStorage.setItem('market-mode', value);
   }
 
+  function changeAutoCheck(value: string) {
+    const next = autoCheckMs(value);
+    setAutoCheck(next);
+    localStorage.setItem('auto-check-ms', String(next));
+  }
+
   return (
     <>
       <div className="sticky top-0 z-20 border-b border-[#2b3732] bg-[#101715]">
@@ -65,15 +85,31 @@ function App() {
               </a>
             ))}
           </nav>
-          {page !== 'sectors' && <label className="ml-auto flex items-center gap-2 text-xs text-[#a2b4aa]">
-            Preferred data source
-            <select className="rounded-md border border-[#36483f] bg-[#17231e] px-2 py-1.5 text-[#e9f4ee]"
-              value={selectorMode} onChange={event => changeMode(marketMode(event.target.value))}>
-              {market?.source !== 'Yahoo Finance' && <option value="market">{market?.source ?? 'Market data'}</option>}
-              <option value="yahoo">Yahoo Finance</option>
-              <option value="sample">Sample data</option>
-            </select>
-          </label>}
+          {page !== 'sectors' && <div className="ml-auto flex flex-wrap items-center gap-3">
+            {page === 'stocks' && <>
+              <label className="flex items-center gap-2 text-xs text-[#a2b4aa]">
+                Auto-check
+                <select className="rounded-md border border-[#36483f] bg-[#17231e] px-2 py-1.5 text-[#e9f4ee]"
+                  value={autoCheck} onChange={event => changeAutoCheck(event.target.value)}
+                  title="Checks the selected stock while this tab is visible. Provider prices are cached for one minute.">
+                  {autoCheckOptions.map(option => <option key={option.ms} value={option.ms}>{option.label}</option>)}
+                </select>
+              </label>
+              <button type="button" onClick={() => setReloadToken(count => count + 1)} aria-label="Reload" aria-busy={fetching}
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-[#36483f] bg-[#17231e] text-[#c6d6ce] hover:bg-[#24362f]">
+                <RefreshCw size={16} aria-hidden="true" className={fetching ? 'animate-spin' : undefined} />
+              </button>
+            </>}
+            <label className="flex items-center gap-2 text-xs text-[#a2b4aa]">
+              Preferred data source
+              <select className="rounded-md border border-[#36483f] bg-[#17231e] px-2 py-1.5 text-[#e9f4ee]"
+                value={selectorMode} onChange={event => changeMode(marketMode(event.target.value))}>
+                {market?.source !== 'Yahoo Finance' && <option value="market">{market?.source ?? 'Market data'}</option>}
+                <option value="yahoo">Yahoo Finance</option>
+                <option value="sample">Sample data</option>
+              </select>
+            </label>
+          </div>}
         </div>
       </div>
       {mode === 'sample' && page !== 'sectors' && (
@@ -82,7 +118,7 @@ function App() {
         </p>
       )}
       <Suspense fallback={<p role="status" className="p-6 text-sm text-[#a2b4aa]">Loading dashboard…</p>}>
-        {page === 'stocks' && <Stocks mode={mode} error={error} />}
+        {page === 'stocks' && <Stocks mode={mode} error={error} autoCheckMs={autoCheck} reloadToken={reloadToken} onFetchingChange={setFetching} />}
         {page === 'rotation' && <Rotation mode={mode} />}
         {page === 'sectors' && <Sectors />}
       </Suspense>

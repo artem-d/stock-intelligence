@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChartLine, RefreshCw } from 'lucide-react';
+import { ChartLine } from 'lucide-react';
 import { barInterval, type BarInterval, type MarketMode } from '../../../../contracts/market-mode';
 import type { Earnings, Forecast, StockData, VixData, Workspace, WorkspaceChange } from '../../../../contracts/api-contracts';
 import PriceChart, { ChartIntervalControl } from './PriceChart';
@@ -51,7 +51,6 @@ function ForecastPanel({ symbol, mode }: { symbol: string; mode: MarketMode }) {
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const changeFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', signDisplay: 'exceptZero' });
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', signDisplay: 'exceptZero', maximumFractionDigits: 2 });
-const refreshInterval = 30_000;
 const atrLabels: Record<BarInterval, string> = {
   '15m': '14-bar ATR', '1h': '14-hour ATR', '1d': '14-day ATR', '1w': '14-week ATR', '1m': '14-month ATR',
 };
@@ -64,7 +63,10 @@ function sameBars(previous: StockData['bars'], next: StockData['bars']) {
   });
 }
 
-export default function Stocks({ mode, error: connectionError }: { mode: MarketMode; error: string }) {
+export default function Stocks({ mode, error: connectionError, autoCheckMs, reloadToken, onFetchingChange }: {
+  mode: MarketMode; error: string; autoCheckMs: number; reloadToken: number;
+  onFetchingChange: (fetching: boolean) => void;
+}) {
   const [workspace, setWorkspace] = useState<Workspace>();
   const [workspaceError, setWorkspaceError] = useState('');
   const saving = useRef(false);
@@ -76,6 +78,7 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
   const [refresh, setRefresh] = useState(0);
   const [interval, setInterval] = useState<BarInterval>(() => barInterval(localStorage.getItem('bar-interval')));
   const reloadPrices = useRef<() => void>(null);
+  const inflight = useRef(0);
   const symbol = workspace?.selected?.symbol;
   const kind = workspace?.selected?.kind;
   const key = `${symbol}:${mode}:${interval}`;
@@ -83,12 +86,26 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
   const result = loaded?.key === key ? loaded : undefined;
   const stock = result?.stock;
 
+  function beginFetch() {
+    inflight.current++;
+    onFetchingChange(true);
+  }
+
+  function endFetch() {
+    inflight.current = Math.max(0, inflight.current - 1);
+    if (!inflight.current) onFetchingChange(false);
+  }
+
+  useEffect(() => () => onFetchingChange(false), [onFetchingChange]);
+
   useEffect(() => {
     const controller = new AbortController();
     const revision = workspaceRevision.current;
+    beginFetch();
     apiRequest<Workspace>('/api/v1/workspace', { signal: controller.signal })
       .then(next => { if (!controller.signal.aborted && revision === workspaceRevision.current) setWorkspace(next); })
-      .catch(error => { if (!controller.signal.aborted && revision === workspaceRevision.current) setWorkspaceError(error.message); });
+      .catch(error => { if (!controller.signal.aborted && revision === workspaceRevision.current) setWorkspaceError(error.message); })
+      .finally(() => endFetch());
     return () => controller.abort();
   }, [refresh]);
 
@@ -101,6 +118,7 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
       if (pending) return;
       pending = true;
       lastCheck = Date.now();
+      beginFetch();
       try {
         const next = await apiRequest<StockData>(withMode('/stocks/' + encodeURIComponent(symbol!), mode, interval), {
           signal: controller.signal, cache: 'no-cache',
@@ -117,15 +135,16 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
         }
       } finally {
         pending = false;
+        endFetch();
       }
     }
     const poll = () => {
       if (document.visibilityState === 'visible') void load();
     };
     const resume = () => {
-      if (Date.now() - lastCheck >= refreshInterval) poll();
+      if (Date.now() - lastCheck >= autoCheckMs) poll();
     };
-    const timer = window.setInterval(poll, refreshInterval);
+    const timer = window.setInterval(poll, autoCheckMs);
     document.addEventListener('visibilitychange', resume);
     reloadPrices.current = load;
     poll();
@@ -135,17 +154,19 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', resume);
     };
-  }, [key, mode, interval, symbol]);
+  }, [key, mode, interval, symbol, autoCheckMs]);
 
   useEffect(() => {
     const controller = new AbortController();
+    beginFetch();
     apiRequest<VixData>(withMode('/vix', mode), { signal: controller.signal, cache: 'no-cache' })
       .then(data => { if (!controller.signal.aborted) setVix({ key: mode, data }); })
       .catch(error => {
         if (!controller.signal.aborted) {
           setVix(current => ({ key: mode, data: current?.key === mode ? current.data : undefined, error: error.message }));
         }
-      });
+      })
+      .finally(() => endFetch());
     return () => controller.abort();
   }, [mode, refresh]);
 
@@ -186,6 +207,17 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
     localStorage.setItem('bar-interval', next);
   }
 
+  function reload() {
+    setWorkspaceError('');
+    setRefresh(count => count + 1);
+    reloadPrices.current?.();
+  }
+
+  useEffect(() => {
+    if (!reloadToken) return;
+    reload();
+  }, [reloadToken]);
+
   const last = stock?.bars.at(-1);
   const previous = stock?.bars.at(-2);
   const priceChange = last && previous ? last.close - previous.close : undefined;
@@ -193,33 +225,12 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
   const vixResult = vix?.key === mode ? vix : undefined;
   return (
     <main className="min-h-screen w-full px-4 pb-12 sm:px-6">
-      <div className="flex flex-wrap items-center justify-end gap-2 border-b border-[#25302b] py-2.5">
-        {symbol && <span className="text-xs text-[#a2b4aa]" title="Checks the selected stock every 30 seconds while this tab is visible. Provider prices are cached for one minute.">Auto-check · 30s</span>}
-        <button type="button" onClick={() => { setWorkspaceError(''); setRefresh(count => count + 1); reloadPrices.current?.(); }} disabled={busy}
-          className="flex items-center gap-1.5 rounded-md border border-[#36483f] px-2 py-1 text-xs text-[#c6d6ce] hover:bg-[#24362f]">
-          <RefreshCw size={12} aria-hidden="true" /> Reload
-        </button>
-      </div>
-      {(workspaceError || connectionError) && <p role="alert" className="mt-4 text-sm text-amber-300">{workspaceError || connectionError}</p>}
-      <div className="pt-3">
-        <VixContext vix={vixResult?.data} error={vixResult?.error} />
-      </div>
+      {(workspaceError || connectionError) && <p role="alert" className="pt-3 text-sm text-amber-300">{workspaceError || connectionError}</p>}
       {workspace ? (
         <div className="grid gap-3 pt-3 md:grid-cols-[15rem_minmax(0,1fr)]">
           <Watchlists workspace={workspace} mode={mode} busy={busy} change={change} />
           <section className="min-w-0">
-            <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <div className="flex flex-wrap items-baseline gap-x-2">
-                <h2 className="text-base font-semibold">{workspace.selected?.name ?? 'Choose a stock or ETF'}</h2>
-                <p className="text-xs text-[#a2b4aa]">{symbol}{stock && ' · ' + stock.source}{last && ' · ' + formatChartTime(chartTime(last.date))}</p>
-              </div>
-              {last && <p className="flex items-baseline gap-2 font-mono text-sm font-semibold text-[#dbe9e5]">
-                {money.format(last.close)}
-                {priceChange !== undefined && previous && <span className={priceChange >= 0 ? 'text-[#83ddb6]' : 'text-[#f38e85]'}>
-                  {changeFormat.format(priceChange)} ({percent.format(priceChange / previous.close)})
-                </span>}
-              </p>}
-            </div>
+            <VixContext vix={vixResult?.data} error={vixResult?.error} />
             {stock?.fallbackFrom && (
               <p role="status" className="mb-3 text-sm text-amber-300">
                 {stock.fallbackFrom} could not load prices. Showing {stock.source}.
@@ -227,19 +238,6 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
             )}
             {stock?.stale && <p role="status" className="mb-3 text-sm text-amber-300">Showing saved prices through {last ? formatChartTime(chartTime(last.date)) : ''}. Live refresh failed.</p>}
             {stock && result?.error && <p role="status" className="mb-2 text-xs text-amber-300">Price refresh failed. Showing the last loaded chart.</p>}
-            {stock && (
-              <dl className="mb-2 flex flex-wrap gap-x-5 gap-y-1 rounded-md border border-[#25302b] bg-[#111714] px-3 py-1.5 text-xs">
-                {[
-                  ['52-week high', stock.high], ['52-week low', stock.low],
-                  ['Average close', stock.average], [atrLabel, stock.atr14],
-                ].map(([label, value]) => (
-                  <div key={label} className="flex items-baseline gap-1.5">
-                    <dt className="text-[#a2b4aa]">{label}</dt>
-                    <dd className="font-mono font-semibold text-[#e9f4ee]">{money.format(Number(value))}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
             {symbol ? (
               <div className="rounded-lg border border-[#2b363a] bg-[#121a1d] p-2 sm:p-3">
                 <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
@@ -248,7 +246,24 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
                 {stock ? (
                   <PriceChart key={key} bars={stock.bars} earnings={earningsResult?.history}
                     earningsError={earningsResult?.error} showEarnings={kind === 'stock'}
-                    interval={interval} onIntervalChange={changeInterval} />
+                    interval={interval} onIntervalChange={changeInterval}
+                    quote={{
+                      name: workspace.selected?.name ?? symbol,
+                      ticker: symbol,
+                      source: stock.source,
+                      time: last ? formatChartTime(chartTime(last.date)) : undefined,
+                      price: last ? money.format(last.close) : undefined,
+                      change: priceChange !== undefined && previous
+                        ? `${changeFormat.format(priceChange)} (${percent.format(priceChange / previous.close)})`
+                        : undefined,
+                      changePositive: priceChange !== undefined ? priceChange >= 0 : undefined,
+                      stats: [
+                        { label: '52-week high', value: money.format(stock.high) },
+                        { label: '52-week low', value: money.format(stock.low) },
+                        { label: 'Average close', value: money.format(stock.average) },
+                        { label: atrLabel, value: money.format(stock.atr14) },
+                      ],
+                    }} />
                 ) : (
                   <>
                     <div className="mb-2">
@@ -268,7 +283,14 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
             {stock && <ForecastPanel key={`${symbol}:${mode}`} symbol={symbol!} mode={mode} />}
           </section>
         </div>
-      ) : !workspaceError && <p role="status" className="pt-5 text-sm">Opening the local workspace…</p>}
+      ) : (
+        <>
+          <div className="pt-3">
+            <VixContext vix={vixResult?.data} error={vixResult?.error} />
+          </div>
+          {!workspaceError && <p role="status" className="pt-5 text-sm">Opening the local workspace…</p>}
+        </>
+      )}
     </main>
   );
 }
