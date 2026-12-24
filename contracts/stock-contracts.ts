@@ -59,6 +59,20 @@ const earningsEventSchema = z.object({
 export const earningsSchema = z.object({
   source: z.enum(['Yahoo Finance', 'Sample data']), events: z.array(earningsEventSchema),
 });
+export const vixBarSchema = z.object({
+  date: z.iso.date(), open: z.number(), high: z.number(), low: z.number(), close: z.number(),
+});
+export const vixSchema = z.object({
+  source: z.enum(['Cboe', 'Sample data']),
+  session: z.literal('end of day'),
+  asOf: z.iso.date(),
+  close: z.number(),
+  previousClose: z.number(),
+  change: z.number(),
+  changePercent: z.number(),
+  stale: z.literal(true).optional(),
+  history: z.array(vixBarSchema),
+});
 export const marketSchema = z.object({
   source: provider, watchlist: z.array(z.string()),
 });
@@ -78,3 +92,4 @@ export type WorkspaceChange = z.infer<typeof changeSchema>;
 export type StockData = z.infer<typeof stockSchema>;
 export type Forecast = z.infer<typeof forecastSchema>;
 export type Earnings = z.infer<typeof earningsSchema>;
+export type VixData = z.infer<typeof vixSchema>;

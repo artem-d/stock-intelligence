@@ -3,12 +3,13 @@ import type { FastifyRequest } from 'fastify';
 import { marketMode } from '../../contracts/market-mode.js';
 import { intervalFromQuery } from './market.js';
 import {
-  changeSchema, earningsSchema, errorSchema, forecastSchema, marketSchema,
+  changeSchema, earningsSchema, errorSchema, forecastSchema, marketQuery, marketSchema,
   resultsSchema, rotationQuery, rotationSchema, searchQuery, stockQuery, stockSchema,
-  symbolParams, workspaceSchema,
+  symbolParams, vixSchema, workspaceSchema,
 } from '../../contracts/stock-contracts.js';
 import { type StockStore } from './stock-store.js';
 import { StockDataService, publicListing } from './stock-data.js';
+import { type VixDataService } from './vix.js';
 import { getBars, ROTATION_TICKERS, sourceName, WATCHLIST, type MarketConfig } from './market.js';
 import { rotationTrail } from './rotation.js';
 import { ForecastBusyError, runForecast, stockIndicators } from './stocks.js';
@@ -36,13 +37,22 @@ const errors = {
 };
 
 export const stockApi: FastifyPluginAsyncZod<{
-  store: StockStore; data: StockDataService; market: MarketConfig; python: string;
-}> = async (api, { store, data, market, python }) => {
+  store: StockStore; data: StockDataService; vix: VixDataService; market: MarketConfig; python: string;
+}> = async (api, { store, data, vix, market, python }) => {
   api.get('/openapi.json', { schema: { hide: true } }, () => api.swagger());
   api.get('/market', { schema: { response: { 200: marketSchema } } }, () => ({
     source: sourceName(market), watchlist: WATCHLIST,
   }));
   api.get('/workspace', { schema: { response: { 200: workspaceSchema } } }, () => store.workspace());
+  api.get('/vix', {
+    schema: { querystring: marketQuery, response: { 200: vixSchema, 400: errorSchema, 502: errorSchema } },
+  }, async (request, reply) => {
+    try {
+      return await vix.vix(marketMode(request.query.mode));
+    } catch {
+      return reply.code(502).send({ error: 'VIX history is temporarily unavailable.' });
+    }
+  });
   api.post('/workspace', {
     bodyLimit: 8 * 1024,
     schema: {

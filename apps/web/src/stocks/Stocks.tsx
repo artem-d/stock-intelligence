@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChartLine, RefreshCw } from 'lucide-react';
 import { barInterval, type BarInterval, type MarketMode } from '../../../../contracts/market-mode';
-import type { Earnings, Forecast, StockData, Workspace, WorkspaceChange } from '../../../../contracts/stock-contracts';
+import type { Earnings, Forecast, StockData, VixData, Workspace, WorkspaceChange } from '../../../../contracts/stock-contracts';
 import PriceChart, { ChartIntervalControl } from './PriceChart';
+import VixContext from './VixContext';
 import Watchlists from './Watchlists';
 import { chartTime, formatChartTime } from './chart-time';
 import { stockRequest, withMode } from './stock-client';
@@ -71,6 +72,7 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState<{ key: string; stock?: StockData; error?: string }>();
   const [earnings, setEarnings] = useState<{ key: string; history?: Earnings; error?: string }>();
+  const [vix, setVix] = useState<{ key: string; data?: VixData; error?: string }>();
   const [refresh, setRefresh] = useState(0);
   const [interval, setInterval] = useState<BarInterval>(() => barInterval(localStorage.getItem('bar-interval')));
   const reloadPrices = useRef<() => void>(null);
@@ -136,6 +138,18 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
   }, [key, mode, interval, symbol]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    stockRequest<VixData>(withMode('/vix', mode), { signal: controller.signal, cache: 'no-cache' })
+      .then(data => { if (!controller.signal.aborted) setVix({ key: mode, data }); })
+      .catch(error => {
+        if (!controller.signal.aborted) {
+          setVix(current => ({ key: mode, data: current?.key === mode ? current.data : undefined, error: error.message }));
+        }
+      });
+    return () => controller.abort();
+  }, [mode, refresh]);
+
+  useEffect(() => {
     if (!symbol || kind !== 'stock') return;
     const controller = new AbortController();
     const earningsKey = `${symbol}:${mode}`;
@@ -176,6 +190,7 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
   const previous = stock?.bars.at(-2);
   const priceChange = last && previous ? last.close - previous.close : undefined;
   const earningsResult = earnings?.key === `${symbol}:${mode}` ? earnings : undefined;
+  const vixResult = vix?.key === mode ? vix : undefined;
   return (
     <main className="min-h-screen w-full px-4 pb-12 sm:px-6">
       <div className="flex flex-wrap items-center justify-end gap-2 border-b border-[#25302b] py-2.5">
@@ -186,6 +201,9 @@ export default function Stocks({ mode, error: connectionError }: { mode: MarketM
         </button>
       </div>
       {(workspaceError || connectionError) && <p role="alert" className="mt-4 text-sm text-amber-300">{workspaceError || connectionError}</p>}
+      <div className="pt-3">
+        <VixContext vix={vixResult?.data} error={vixResult?.error} />
+      </div>
       {workspace ? (
         <div className="grid gap-3 pt-3 md:grid-cols-[15rem_minmax(0,1fr)]">
           <Watchlists workspace={workspace} mode={mode} busy={busy} change={change} />

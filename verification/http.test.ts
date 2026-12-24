@@ -134,6 +134,21 @@ test('unknown API routes return JSON 404 and sample prices keep their labels', a
       assert.equal(prices.json().source, 'Sample data');
       assert.equal(prices.json().instrument.symbol, 'AAPL');
       assert.ok(prices.json().bars.length > 0);
+
+      const vix = await app.inject({
+        method: 'GET', url: '/api/v1/vix?mode=sample', headers: { host },
+      });
+      assert.equal(vix.statusCode, 200);
+      assert.equal(vix.json().source, 'Sample data');
+      assert.equal(vix.json().session, 'end of day');
+      assert.ok(vix.json().asOf);
+      assert.ok(vix.json().history.length > 1);
+
+      const invalidVix = await app.inject({
+        method: 'GET', url: '/api/v1/vix?mode=invalid', headers: { host },
+      });
+      assert.equal(invalidVix.statusCode, 400);
+      assert.deepEqual(invalidVix.json(), { error: 'Invalid data source.' });
     });
   } finally {
     rmSync(directory, { recursive: true, force: true });

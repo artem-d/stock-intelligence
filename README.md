@@ -1,10 +1,10 @@
 # Stock Analyzer
 
-One local web app with three dashboards. The current development plan is [specs/BUILD_PLAN.md](specs/BUILD_PLAN.md). Phase 1, the Fastify layout, chart intervals, and GitHub checks are complete. Phase 2 has not started.
+One local web app with three dashboards. The current development plan is [specs/BUILD_PLAN.md](specs/BUILD_PLAN.md). Phase 1, the Fastify layout, chart intervals, and GitHub checks are complete. Phase 2 has started with daily VIX context.
 
 | Tab | What it shows | Data |
 | --- | --- | --- |
-| Stock Intelligence | U.S. stock and ETF search, multiple watchlists, interactive charts and studies at a 15-minute, 1-hour, 1-day, 1-week, or 1-month interval, 52-week statistics, and an optional next-session XGBoost forecast | 15-minute, hourly, daily, weekly, or monthly stock prices |
+| Stock Intelligence | U.S. stock and ETF search, multiple watchlists, interactive charts and studies at a 15-minute, 1-hour, 1-day, 1-week, or 1-month interval, 52-week statistics, daily end-of-day VIX, and an optional next-session XGBoost forecast | 15-minute, hourly, daily, weekly, or monthly stock prices, plus Cboe VIX history |
 | Rotation Graphs | Weekly relative strength and momentum for U.S. sector ETFs against SPY, or U.S.-listed country ETFs against URTH | Weekly ETF prices |
 | Sector Dashboard | Manufacturing industry rankings, a matrix, and a heat map | ISM data bundled through February 2026, plus optional TradingView previews |
 
@@ -42,9 +42,9 @@ GitHub runs **Stock Intelligence checks** on pull requests and pushes to `main`:
 
 ## Watchlists and local data
 
-On the Stock Intelligence tab, search by ticker or company name. Open a result to view its chart or use its plus button to add it to a list. Use **New list** to create additional watchlists. Choose **15 min**, **1 hour**, **1 day**, **1 week**, or **1 month** for the price interval on the price chart. Intraday bars keep timestamps, and 15-minute history covers about one month. The chart supports candles and line views, range presets, pan past the latest bar, zoom, a dashed crosshair, volume-profile levels, and SMA, EMA, Bollinger Bands, RSI, and MACD.
+On the Stock Intelligence tab, search by ticker or company name. Open a result to view its chart or use its plus button to add it to a list. Use **New list** to create additional watchlists. Choose **15 min**, **1 hour**, **1 day**, **1 week**, or **1 month** for the price interval on the price chart. Intraday bars keep timestamps, and 15-minute history covers about one month. The chart supports candles and line views, range presets, pan past the latest bar, zoom, a dashed crosshair, volume-profile levels, and SMA, EMA, Bollinger Bands, RSI, and MACD. Daily VIX stays visible as market-wide context when the selected symbol changes. It shows the Cboe end-of-day close, daily change, recent history, and the source date.
 
-The app stores watchlists, saved symbols, selections, and fetched prices in `.stock-analyzer/workspace.sqlite`. The directory is ignored by Git. Set `STOCK_DATABASE_PATH` in `.env` to use a different file in a private directory. To back up or restore the database, stop the app and copy the containing directory, including any SQLite sidecar files.
+The app stores watchlists, saved symbols, selections, fetched prices, and Cboe VIX history in `.stock-analyzer/workspace.sqlite`. The directory is ignored by Git. Set `STOCK_DATABASE_PATH` in `.env` to use a different file in a private directory. To back up or restore the database, stop the app and copy the containing directory, including any SQLite sidecar files.
 
 ## Market data and accounts
 
@@ -54,7 +54,7 @@ Copy `.env.example` to `.env` and set `TWELVE_DATA_API_KEY` locally. Set `TWELVE
 
 **Yahoo Finance** uses the unofficial [yahoo-finance2](https://github.com/gadicc/yahoo-finance2) Node client and needs no Yahoo account. It supplies live symbol search and is the default price source when no Twelve Data key is set. Saved and seeded symbols are searchable offline.
 
-If the selected provider fails to load usable prices, the server tries the other configured provider for that symbol. The stock chart, forecast, and rotation graph show when they use fallback prices. If price providers are unavailable, the stock chart can show previously saved prices with their source and latest session date. Sample mode runs offline with synthetic prices.
+If the selected provider fails to load usable prices, the server tries the other configured provider for that symbol. The stock chart, forecast, and rotation graph show when they use fallback prices. If price providers are unavailable, the stock chart can show previously saved prices with their source and latest session date. Daily VIX uses Cboe’s public history file and does not need a Twelve Data or Yahoo account. If a Cboe refresh fails, the app shows the last saved VIX close with its source date. Sample mode runs offline with synthetic prices and a labeled sample VIX series.
 
 The sector tab needs no market API account for its bundled [ISM Manufacturing PMI](https://www.ismworld.org/supply-management-news-and-reports/reports/rob-report-calendar) snapshot. The rankings update when the bundled data is updated. The tab's [free TradingView previews](https://www.tradingview.com/widget/) load separately. No Gemini key or brokerage account is required to run the app.
 
