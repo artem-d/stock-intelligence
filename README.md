@@ -20,7 +20,7 @@ The repository keeps one root npm manifest and lockfile.
 | `verification/` | Pre-build checks and production smoke checks |
 | `specs/BUILD_PLAN.md` | Current build plan and chart references |
 
-The browser talks to the versioned API under `/api/v1`. That includes market mode, watchlists, instrument search, stock history and forecast, earnings, daily VIX, rotation data, and the [OpenAPI document](http://127.0.0.1:3000/api/v1/openapi.json). Unknown API routes return a JSON 404.
+The browser talks to the versioned API under `/api/v1`. That includes market mode, watchlists, instrument search, stock history and forecast, earnings, daily VIX, rotation data, and the [OpenAPI document](http://127.0.0.1:3001/api/v1/openapi.json). Unknown API routes return a JSON 404.
 
 ## Run locally
 
@@ -34,7 +34,7 @@ npm run dev
 
 The forecast uses `xgboost-cpu` on 64-bit Intel/AMD and ARM Linux and Windows, with the standard XGBoost package on other platforms.
 
-Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Use the navigation bar to switch dashboards. Choose **Sample data** in the data source selector for synthetic price histories that work offline. The app labels sample prices in both market dashboards. Sector rankings always use the bundled snapshot, and TradingView chart previews require an internet connection.
+Open [http://127.0.0.1:3001](http://127.0.0.1:3001). Use the navigation bar to switch dashboards. Choose **Sample data** in the data source selector for synthetic price histories that work offline. The app labels sample prices in both market dashboards. Sector rankings always use the bundled snapshot, and TradingView chart previews require an internet connection.
 
 Development keeps that browser URL. Vite proxies `/api` to a loopback Fastify listener. To run the production build locally, use `npm run build` followed by `npm start`. Production serves the UI and `/api/v1` from one Fastify loopback listener. Set `PORT` in `.env` to change the browser-facing port.
 
