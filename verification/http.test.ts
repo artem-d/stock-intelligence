@@ -10,7 +10,7 @@ import { WATCHLIST } from '../apps/api/providers';
 import { Store, type Listing } from '../apps/api/store';
 import type { Bar } from '../apps/api/providers';
 
-const port = 3001;
+const port = 3100;
 const host = '127.0.0.1:' + port;
 const origin = 'http://' + host;
 

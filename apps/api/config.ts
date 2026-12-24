@@ -39,7 +39,7 @@ export function readConfig() {
     throw new Error('FORECAST_PYTHON must be a nonempty executable name or path.');
   }
   return {
-    port: integer(env.PORT, 'PORT', 3001, 65535),
+    port: integer(env.PORT, 'PORT', 3100, 65535),
     database: path.resolve(repoRoot, env.STOCK_DATABASE_PATH ?? '.stock-analyzer/workspace.sqlite'),
     credits: integer(env.TWELVE_DATA_CREDITS_PER_MINUTE, 'TWELVE_DATA_CREDITS_PER_MINUTE', 8, Number.MAX_SAFE_INTEGER),
     twelveDataKey: env.TWELVE_DATA_API_KEY?.trim(),

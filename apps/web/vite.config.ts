@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
-const apiPort = process.env.API_PORT ?? '3002';
-const port = Number(process.env.PORT ?? 3001);
+const apiPort = process.env.API_PORT ?? '3101';
+const port = Number(process.env.PORT ?? 3100);
 
 export default defineConfig({
   root,
