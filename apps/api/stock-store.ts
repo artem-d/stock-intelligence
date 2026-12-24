@@ -23,72 +23,28 @@ export class StockStore {
     try {
       this.db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
       this.transaction(() => {
-        const version = Number(this.db.prepare('PRAGMA user_version').get()?.user_version);
+        let version = this.schemaVersion();
         if (version === 5) return;
-        if (version === 4) {
-          this.migrateToVix();
+        if (version !== 0 && (version < 1 || version > 5)) {
+          throw new Error('Unsupported stock database schema version.');
+        }
+        if (version === 0) {
+          this.createCurrentSchema(seed);
           return;
         }
-        if (version === 3) {
-          this.migrateToFifteenMinute();
-          this.migrateToVix();
-          return;
-        }
-        if (version === 2) {
-          this.migrateToHourly();
-          this.migrateToFifteenMinute();
-          this.migrateToVix();
-          return;
-        }
-        if (version === 1) {
+        if (version < 2) {
           this.migrateToIntervalKeys();
+          version = this.schemaVersion();
+        }
+        if (version < 3) {
           this.migrateToHourly();
+          version = this.schemaVersion();
+        }
+        if (version < 4) {
           this.migrateToFifteenMinute();
-          this.migrateToVix();
-          return;
+          version = this.schemaVersion();
         }
-        if (version !== 0) throw new Error('Unsupported stock database schema version.');
-        this.db.exec(`
-          CREATE TABLE instruments (
-            symbol TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('stock', 'etf')),
-            yahoo TEXT NOT NULL, twelve TEXT NOT NULL, mic TEXT NOT NULL
-          ) STRICT;
-          CREATE TABLE watchlists (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
-            selected TEXT REFERENCES instruments(symbol)
-          ) STRICT;
-          CREATE TABLE watchlist_items (
-            list_id INTEGER NOT NULL REFERENCES watchlists(id) ON DELETE CASCADE,
-            symbol TEXT NOT NULL REFERENCES instruments(symbol),
-            PRIMARY KEY(list_id, symbol)
-          ) STRICT;
-          CREATE TABLE workspace (
-            id INTEGER PRIMARY KEY CHECK(id = 1), active_id INTEGER REFERENCES watchlists(id) ON DELETE SET NULL,
-            selected TEXT REFERENCES instruments(symbol)
-          ) STRICT;
-          CREATE TABLE price_bars (
-            symbol TEXT NOT NULL REFERENCES instruments(symbol), provider TEXT NOT NULL,
-            interval TEXT NOT NULL CHECK(interval IN ('15min', '1hour', '1day', '1week', '1month')), date TEXT NOT NULL,
-            open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL, volume REAL,
-            PRIMARY KEY(symbol, provider, interval, date)
-          ) STRICT;
-          CREATE TABLE price_refreshes (
-            symbol TEXT NOT NULL REFERENCES instruments(symbol), provider TEXT NOT NULL,
-            interval TEXT NOT NULL CHECK(interval IN ('15min', '1hour', '1day', '1week', '1month')), fetched_at INTEGER NOT NULL,
-            PRIMARY KEY(symbol, provider, interval)
-          ) STRICT;
-        `);
-        this.db.prepare('INSERT INTO watchlists (id, name, selected) VALUES (1, ?, NULL)').run('Default');
-        for (const symbol of seed) {
-          const mic = ['JPM', 'V', 'LLY', 'XOM'].includes(symbol) ? 'XNYS' : 'XNGS';
-          this.saveListing({ symbol, name: seedNames[symbol] ?? symbol, kind: 'stock', yahoo: symbol, twelve: symbol, mic });
-          this.db.prepare('INSERT INTO watchlist_items VALUES (1, ?)').run(symbol);
-        }
-        const selected = seed[0] ?? null;
-        this.db.prepare('UPDATE watchlists SET selected = ? WHERE id = 1').run(selected);
-        this.db.prepare('INSERT INTO workspace VALUES (1, 1, ?)').run(selected);
-        this.db.exec('PRAGMA user_version = 4');
-        this.migrateToVix();
+        if (version < 5) this.migrateToVix();
       });
     } catch (error) {
       this.db.close();
@@ -98,6 +54,59 @@ export class StockStore {
 
   close() {
     this.db.close();
+  }
+
+  private schemaVersion() {
+    return Number(this.db.prepare('PRAGMA user_version').get()?.user_version);
+  }
+
+  private createCurrentSchema(seed: string[]) {
+    this.db.exec(`
+      CREATE TABLE instruments (
+        symbol TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('stock', 'etf')),
+        yahoo TEXT NOT NULL, twelve TEXT NOT NULL, mic TEXT NOT NULL
+      ) STRICT;
+      CREATE TABLE watchlists (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+        selected TEXT REFERENCES instruments(symbol)
+      ) STRICT;
+      CREATE TABLE watchlist_items (
+        list_id INTEGER NOT NULL REFERENCES watchlists(id) ON DELETE CASCADE,
+        symbol TEXT NOT NULL REFERENCES instruments(symbol),
+        PRIMARY KEY(list_id, symbol)
+      ) STRICT;
+      CREATE TABLE workspace (
+        id INTEGER PRIMARY KEY CHECK(id = 1), active_id INTEGER REFERENCES watchlists(id) ON DELETE SET NULL,
+        selected TEXT REFERENCES instruments(symbol)
+      ) STRICT;
+      CREATE TABLE price_bars (
+        symbol TEXT NOT NULL REFERENCES instruments(symbol), provider TEXT NOT NULL,
+        interval TEXT NOT NULL CHECK(interval IN ('15min', '1hour', '1day', '1week', '1month')), date TEXT NOT NULL,
+        open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL, volume REAL,
+        PRIMARY KEY(symbol, provider, interval, date)
+      ) STRICT;
+      CREATE TABLE price_refreshes (
+        symbol TEXT NOT NULL REFERENCES instruments(symbol), provider TEXT NOT NULL,
+        interval TEXT NOT NULL CHECK(interval IN ('15min', '1hour', '1day', '1week', '1month')), fetched_at INTEGER NOT NULL,
+        PRIMARY KEY(symbol, provider, interval)
+      ) STRICT;
+      CREATE TABLE vix_bars (
+        date TEXT PRIMARY KEY, open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL
+      ) STRICT;
+      CREATE TABLE vix_refresh (
+        id INTEGER PRIMARY KEY CHECK(id = 1), fetched_at INTEGER NOT NULL
+      ) STRICT;
+    `);
+    this.db.prepare('INSERT INTO watchlists (id, name, selected) VALUES (1, ?, NULL)').run('Default');
+    for (const symbol of seed) {
+      const mic = ['JPM', 'V', 'LLY', 'XOM'].includes(symbol) ? 'XNYS' : 'XNGS';
+      this.saveListing({ symbol, name: seedNames[symbol] ?? symbol, kind: 'stock', yahoo: symbol, twelve: symbol, mic });
+      this.db.prepare('INSERT INTO watchlist_items VALUES (1, ?)').run(symbol);
+    }
+    const selected = seed[0] ?? null;
+    this.db.prepare('UPDATE watchlists SET selected = ? WHERE id = 1').run(selected);
+    this.db.prepare('INSERT INTO workspace VALUES (1, 1, ?)').run(selected);
+    this.db.exec('PRAGMA user_version = 5');
   }
 
   private migrateToIntervalKeys() {
