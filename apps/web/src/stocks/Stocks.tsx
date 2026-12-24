@@ -63,8 +63,9 @@ function sameBars(previous: StockData['bars'], next: StockData['bars']) {
   });
 }
 
-export default function Stocks({ mode, error: connectionError, autoCheckMs, reloadToken }: {
+export default function Stocks({ mode, error: connectionError, autoCheckMs, reloadToken, onFetchingChange }: {
   mode: MarketMode; error: string; autoCheckMs: number; reloadToken: number;
+  onFetchingChange: (fetching: boolean) => void;
 }) {
   const [workspace, setWorkspace] = useState<Workspace>();
   const [workspaceError, setWorkspaceError] = useState('');
@@ -77,6 +78,7 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs, relo
   const [refresh, setRefresh] = useState(0);
   const [interval, setInterval] = useState<BarInterval>(() => barInterval(localStorage.getItem('bar-interval')));
   const reloadPrices = useRef<() => void>(null);
+  const inflight = useRef(0);
   const symbol = workspace?.selected?.symbol;
   const kind = workspace?.selected?.kind;
   const key = `${symbol}:${mode}:${interval}`;
@@ -84,12 +86,26 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs, relo
   const result = loaded?.key === key ? loaded : undefined;
   const stock = result?.stock;
 
+  function beginFetch() {
+    inflight.current++;
+    onFetchingChange(true);
+  }
+
+  function endFetch() {
+    inflight.current = Math.max(0, inflight.current - 1);
+    if (!inflight.current) onFetchingChange(false);
+  }
+
+  useEffect(() => () => onFetchingChange(false), [onFetchingChange]);
+
   useEffect(() => {
     const controller = new AbortController();
     const revision = workspaceRevision.current;
+    beginFetch();
     apiRequest<Workspace>('/api/v1/workspace', { signal: controller.signal })
       .then(next => { if (!controller.signal.aborted && revision === workspaceRevision.current) setWorkspace(next); })
-      .catch(error => { if (!controller.signal.aborted && revision === workspaceRevision.current) setWorkspaceError(error.message); });
+      .catch(error => { if (!controller.signal.aborted && revision === workspaceRevision.current) setWorkspaceError(error.message); })
+      .finally(() => endFetch());
     return () => controller.abort();
   }, [refresh]);
 
@@ -102,6 +118,7 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs, relo
       if (pending) return;
       pending = true;
       lastCheck = Date.now();
+      beginFetch();
       try {
         const next = await apiRequest<StockData>(withMode('/stocks/' + encodeURIComponent(symbol!), mode, interval), {
           signal: controller.signal, cache: 'no-cache',
@@ -118,6 +135,7 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs, relo
         }
       } finally {
         pending = false;
+        endFetch();
       }
     }
     const poll = () => {
@@ -140,13 +158,15 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs, relo
 
   useEffect(() => {
     const controller = new AbortController();
+    beginFetch();
     apiRequest<VixData>(withMode('/vix', mode), { signal: controller.signal, cache: 'no-cache' })
       .then(data => { if (!controller.signal.aborted) setVix({ key: mode, data }); })
       .catch(error => {
         if (!controller.signal.aborted) {
           setVix(current => ({ key: mode, data: current?.key === mode ? current.data : undefined, error: error.message }));
         }
-      });
+      })
+      .finally(() => endFetch());
     return () => controller.abort();
   }, [mode, refresh]);
 

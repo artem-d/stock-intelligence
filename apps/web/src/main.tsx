@@ -34,6 +34,7 @@ function App() {
   const [mode, setMode] = useState(() => marketMode(localStorage.getItem('market-mode')));
   const [autoCheck, setAutoCheck] = useState(() => autoCheckMs(localStorage.getItem('auto-check-ms')));
   const [reloadToken, setReloadToken] = useState(0);
+  const [fetching, setFetching] = useState(false);
   const [market, setMarket] = useState<{ source: string }>();
   const [error, setError] = useState('');
   const selectorMode = mode === 'market' && market?.source === 'Yahoo Finance' ? 'yahoo' : mode;
@@ -94,9 +95,9 @@ function App() {
                   {autoCheckOptions.map(option => <option key={option.ms} value={option.ms}>{option.label}</option>)}
                 </select>
               </label>
-              <button type="button" onClick={() => setReloadToken(count => count + 1)} aria-label="Reload"
-                className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-[#83ddb6] bg-[#1d3a30] text-[#d9f2e9] hover:bg-[#275244]">
-                <RefreshCw size={16} aria-hidden="true" />
+              <button type="button" onClick={() => setReloadToken(count => count + 1)} aria-label="Reload" aria-busy={fetching}
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-[#36483f] bg-[#17231e] text-[#c6d6ce] hover:bg-[#24362f]">
+                <RefreshCw size={16} aria-hidden="true" className={fetching ? 'animate-spin' : undefined} />
               </button>
             </>}
             <label className="flex items-center gap-2 text-xs text-[#a2b4aa]">
@@ -117,7 +118,7 @@ function App() {
         </p>
       )}
       <Suspense fallback={<p role="status" className="p-6 text-sm text-[#a2b4aa]">Loading dashboard…</p>}>
-        {page === 'stocks' && <Stocks mode={mode} error={error} autoCheckMs={autoCheck} reloadToken={reloadToken} />}
+        {page === 'stocks' && <Stocks mode={mode} error={error} autoCheckMs={autoCheck} reloadToken={reloadToken} onFetchingChange={setFetching} />}
         {page === 'rotation' && <Rotation mode={mode} />}
         {page === 'sectors' && <Sectors />}
       </Suspense>
