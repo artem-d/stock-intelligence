@@ -7,8 +7,8 @@ import {
   resultsSchema, rotationQuery, rotationSchema, searchQuery, stockQuery, stockSchema,
   symbolParams, vixSchema, workspaceSchema,
 } from '../../contracts/stock-contracts.js';
-import { type StockStore } from './stock-store.js';
-import { StockDataService, publicListing } from './stock-data.js';
+import { type StockStore } from './store.js';
+import { StockDataService, publicListing } from './market-data.js';
 import { type VixDataService } from './vix.js';
 import { getBars, ROTATION_TICKERS, sourceName, WATCHLIST, type MarketConfig } from './market.js';
 import { rotationTrail } from './rotation.js';

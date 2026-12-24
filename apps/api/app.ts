@@ -8,9 +8,9 @@ import {
 } from 'fastify-type-provider-zod';
 import { type AppConfig, webDist } from './config.js';
 import { WATCHLIST } from './market.js';
-import { stockApi } from './stock-api.js';
-import { StockDataService } from './stock-data.js';
-import { StockStore } from './stock-store.js';
+import { stockApi } from './routes.js';
+import { StockDataService } from './market-data.js';
+import { StockStore } from './store.js';
 import { VixDataService } from './vix.js';
 
 function localHosts(port: number) {

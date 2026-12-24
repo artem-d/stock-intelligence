@@ -1,6 +1,6 @@
 import type { MarketMode } from '../../contracts/market-mode.js';
 import type { VixData } from '../../contracts/stock-contracts.js';
-import { StockStore, type VixBar } from './stock-store.js';
+import { StockStore, type VixBar } from './store.js';
 
 export const cboeVixHistoryUrl = 'https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv';
 export const vixHistoryLimit = 90;

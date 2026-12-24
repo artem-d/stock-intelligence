@@ -1,7 +1,7 @@
 import type { LiveProvider, MarketMode, PriceSource } from '../../contracts/market-mode.js';
 import { symbolSchema, type Earnings, type Instrument } from '../../contracts/stock-contracts.js';
 import { providerBars, sampleBars, sourceName, stockPriceFreshness, usMarketMic, yahoo, type Bar, type Interval, type MarketConfig } from './market.js';
-import { StockStore, type Listing } from './stock-store.js';
+import { StockStore, type Listing } from './store.js';
 
 const freshness = 15 * 60_000;
 const publicListing = ({ symbol, name, kind }: Listing): Instrument => ({ symbol, name, kind });

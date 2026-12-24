@@ -7,7 +7,7 @@ import { createServer } from 'vite';
 import { buildApp } from '../apps/api/app';
 import { webRoot } from '../apps/api/config';
 import { WATCHLIST } from '../apps/api/market';
-import { StockStore, type Listing } from '../apps/api/stock-store';
+import { StockStore, type Listing } from '../apps/api/store';
 import type { Bar } from '../apps/api/market';
 
 const port = 3000;

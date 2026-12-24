@@ -5,8 +5,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { sampleBars, yahoo, type Bar } from '../apps/api/market';
-import { StockDataService } from '../apps/api/stock-data';
-import { StockStore, type Listing, type VixBar } from '../apps/api/stock-store';
+import { StockDataService } from '../apps/api/market-data';
+import { StockStore, type Listing, type VixBar } from '../apps/api/store';
 import { parseCboeVixCsv, sampleVixBars, VixDataService } from '../apps/api/vix';
 import { priceStudies, rangeVwap, supportResistance, volumeByPrice, volumeProfileLevels } from '../apps/web/src/stocks/studies';
 
