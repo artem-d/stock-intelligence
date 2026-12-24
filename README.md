@@ -17,7 +17,7 @@ The repository keeps one root npm manifest and lockfile.
 | `apps/web/` | React UI and Vite config |
 | `apps/api/` | Fastify API, configuration, provider adapters, SQLite store, and optional Python forecast |
 | `contracts/` | Shared Zod request and response schemas |
-| `verification/` | Phase 1, Phase 1.1, and production smoke checks |
+| `verification/` | Pre-build checks and production smoke checks |
 | `specs/BUILD_PLAN.md` | Current build plan and chart references |
 
 The browser talks to the versioned API under `/api/v1`. That includes market mode, watchlists, instrument search, stock history and forecast, earnings, rotation data, and the [OpenAPI document](http://127.0.0.1:3000/api/v1/openapi.json). Unknown API routes return a JSON 404.
@@ -38,7 +38,7 @@ Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Use the navigation bar to s
 
 Development keeps that browser URL. Vite proxies `/api` to a loopback Fastify listener. To run the production build locally, use `npm run build` followed by `npm start`. Production serves the UI and `/api/v1` from one Fastify loopback listener. Set `PORT` in `.env` to change the browser-facing port.
 
-GitHub runs **Stock Intelligence checks** on pull requests and pushes to `main`: typecheck, Phase 1 and Phase 1.1 verification, the production build, and a production smoke test.
+GitHub runs **Stock Intelligence checks** on pull requests and pushes to `main`: typecheck, `npm run verify`, the production build, and `npm run verify:production`.
 
 ## Watchlists and local data
 

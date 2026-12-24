@@ -47,7 +47,7 @@ Schedule this as a small maintenance change before starting the Phase 2 report. 
 
 ## GitHub checks
 
-**Status: complete.** [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on pull requests and pushes to `main`. The **Stock Intelligence checks** workflow installs the pinned Node and npm versions, then runs `npm ci`, `npm run typecheck`, `npm run verify:phase1`, `npm run verify:phase1.1`, `npm run build`, and `npm run verify:production`.
+**Status: complete.** [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on pull requests and pushes to `main`. The **Stock Intelligence checks** workflow installs the pinned Node and npm versions, then runs `npm ci`, `npm run typecheck`, `npm run verify`, `npm run build`, and `npm run verify:production`.
 
 ## Phase 2 — Daily VIX, relative strength, and stock analysis
 
