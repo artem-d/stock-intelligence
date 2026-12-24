@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, ChartNoAxesCombined, Grid2X2, Orbit } from 'lucide-react';
+import { Activity, ChartNoAxesCombined, Grid2X2, Orbit, RefreshCw } from 'lucide-react';
 import { marketMode, type MarketMode } from '../../../contracts/market-mode';
 import './index.css';
 
@@ -33,6 +33,7 @@ function App() {
   const [page, setPage] = useState(activePage);
   const [mode, setMode] = useState(() => marketMode(localStorage.getItem('market-mode')));
   const [autoCheck, setAutoCheck] = useState(() => autoCheckMs(localStorage.getItem('auto-check-ms')));
+  const [reloadToken, setReloadToken] = useState(0);
   const [market, setMarket] = useState<{ source: string }>();
   const [error, setError] = useState('');
   const selectorMode = mode === 'market' && market?.source === 'Yahoo Finance' ? 'yahoo' : mode;
@@ -84,14 +85,20 @@ function App() {
             ))}
           </nav>
           {page !== 'sectors' && <div className="ml-auto flex flex-wrap items-center gap-3">
-            {page === 'stocks' && <label className="flex items-center gap-2 text-xs text-[#a2b4aa]">
-              Auto-check
-              <select className="rounded-md border border-[#36483f] bg-[#17231e] px-2 py-1.5 text-[#e9f4ee]"
-                value={autoCheck} onChange={event => changeAutoCheck(event.target.value)}
-                title="Checks the selected stock while this tab is visible. Provider prices are cached for one minute.">
-                {autoCheckOptions.map(option => <option key={option.ms} value={option.ms}>{option.label}</option>)}
-              </select>
-            </label>}
+            {page === 'stocks' && <>
+              <label className="flex items-center gap-2 text-xs text-[#a2b4aa]">
+                Auto-check
+                <select className="rounded-md border border-[#36483f] bg-[#17231e] px-2 py-1.5 text-[#e9f4ee]"
+                  value={autoCheck} onChange={event => changeAutoCheck(event.target.value)}
+                  title="Checks the selected stock while this tab is visible. Provider prices are cached for one minute.">
+                  {autoCheckOptions.map(option => <option key={option.ms} value={option.ms}>{option.label}</option>)}
+                </select>
+              </label>
+              <button type="button" onClick={() => setReloadToken(count => count + 1)} aria-label="Reload"
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-[#83ddb6] bg-[#1d3a30] text-[#d9f2e9] hover:bg-[#275244]">
+                <RefreshCw size={16} aria-hidden="true" />
+              </button>
+            </>}
             <label className="flex items-center gap-2 text-xs text-[#a2b4aa]">
               Preferred data source
               <select className="rounded-md border border-[#36483f] bg-[#17231e] px-2 py-1.5 text-[#e9f4ee]"
@@ -110,7 +117,7 @@ function App() {
         </p>
       )}
       <Suspense fallback={<p role="status" className="p-6 text-sm text-[#a2b4aa]">Loading dashboard…</p>}>
-        {page === 'stocks' && <Stocks mode={mode} error={error} autoCheckMs={autoCheck} />}
+        {page === 'stocks' && <Stocks mode={mode} error={error} autoCheckMs={autoCheck} reloadToken={reloadToken} />}
         {page === 'rotation' && <Rotation mode={mode} />}
         {page === 'sectors' && <Sectors />}
       </Suspense>

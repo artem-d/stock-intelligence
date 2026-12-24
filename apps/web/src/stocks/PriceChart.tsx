@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Maximize2, Minimize2, RefreshCw } from 'lucide-react';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import {
   CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, createChart,
   type IChartApi, type ISeriesApi, type SeriesType, type Time,
@@ -30,15 +30,6 @@ export function ChartIntervalControl({ interval, onChange }: {
         {chartIntervals.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
       </select>
     </label>
-  );
-}
-
-export function ReloadButton({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
-  return (
-    <button type="button" onClick={onClick} disabled={disabled} aria-label="Reload"
-      className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-[#83ddb6] bg-[#1d3a30] text-[#d9f2e9] hover:bg-[#275244] disabled:opacity-40">
-      <RefreshCw size={16} aria-hidden="true" />
-    </button>
   );
 }
 
@@ -113,10 +104,9 @@ export type ChartQuote = {
   stats?: { label: string; value: string }[];
 };
 
-export default function PriceChart({ bars, earnings, earningsError, showEarnings, interval, onIntervalChange, quote, onReload, reloadDisabled }: {
+export default function PriceChart({ bars, earnings, earningsError, showEarnings, interval, onIntervalChange, quote }: {
   bars: Bars; earnings?: Earnings; earningsError?: string; showEarnings: boolean;
   interval: BarInterval; onIntervalChange: (value: string) => void; quote?: ChartQuote;
-  onReload?: () => void; reloadDisabled?: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi>(null);
@@ -407,7 +397,6 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
       : undefined}>
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <ChartIntervalControl interval={interval} onChange={onIntervalChange} />
-        {onReload && <ReloadButton onClick={onReload} disabled={reloadDisabled} />}
         <div className="flex gap-1" role="group" aria-label="Date range">
           {(Object.keys(ranges) as Range[]).map(item => (
             <button key={item} type="button" className={control} aria-pressed={item === range} onClick={() => showRange(item)}>{item}</button>

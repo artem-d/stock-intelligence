@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ChartLine } from 'lucide-react';
 import { barInterval, type BarInterval, type MarketMode } from '../../../../contracts/market-mode';
 import type { Earnings, Forecast, StockData, VixData, Workspace, WorkspaceChange } from '../../../../contracts/api-contracts';
-import PriceChart, { ChartIntervalControl, ReloadButton } from './PriceChart';
+import PriceChart, { ChartIntervalControl } from './PriceChart';
 import VixContext from './VixContext';
 import Watchlists from './Watchlists';
 import { chartTime, formatChartTime } from './chart-time';
@@ -63,8 +63,8 @@ function sameBars(previous: StockData['bars'], next: StockData['bars']) {
   });
 }
 
-export default function Stocks({ mode, error: connectionError, autoCheckMs }: {
-  mode: MarketMode; error: string; autoCheckMs: number;
+export default function Stocks({ mode, error: connectionError, autoCheckMs, reloadToken }: {
+  mode: MarketMode; error: string; autoCheckMs: number; reloadToken: number;
 }) {
   const [workspace, setWorkspace] = useState<Workspace>();
   const [workspaceError, setWorkspaceError] = useState('');
@@ -193,6 +193,11 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs }: {
     reloadPrices.current?.();
   }
 
+  useEffect(() => {
+    if (!reloadToken) return;
+    reload();
+  }, [reloadToken]);
+
   const last = stock?.bars.at(-1);
   const previous = stock?.bars.at(-2);
   const priceChange = last && previous ? last.close - previous.close : undefined;
@@ -222,7 +227,6 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs }: {
                   <PriceChart key={key} bars={stock.bars} earnings={earningsResult?.history}
                     earningsError={earningsResult?.error} showEarnings={kind === 'stock'}
                     interval={interval} onIntervalChange={changeInterval}
-                    onReload={reload} reloadDisabled={busy}
                     quote={{
                       name: workspace.selected?.name ?? symbol,
                       ticker: symbol,
@@ -242,9 +246,8 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs }: {
                     }} />
                 ) : (
                   <>
-                    <div className="mb-2 flex items-center gap-2">
+                    <div className="mb-2">
                       <ChartIntervalControl interval={interval} onChange={changeInterval} />
-                      <ReloadButton onClick={reload} disabled={busy} />
                     </div>
                     <p className="grid min-h-56 place-items-center p-4 text-center text-sm text-[#a2b4aa]" role="status">
                       {result?.error ?? 'Loading prices…'}
