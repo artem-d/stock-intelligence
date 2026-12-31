@@ -4,6 +4,10 @@ export const symbolSchema = z.string().regex(/^[A-Z][A-Z0-9.-]{0,19}$/);
 export const errorSchema = z.object({ error: z.string() });
 export const marketModeSchema = z.enum(['market', 'yahoo', 'sample']);
 export const marketQuery = z.object({ mode: marketModeSchema.optional() });
+export const vixQuery = marketQuery.extend({
+  range: z.enum(['1D', '5D', '1M', '3M', '6M', 'YTD', '1Y', '2Y', '5Y', 'MAX']).optional(),
+  interval: z.enum(['1d', '1day']).optional(),
+});
 export const rotationTickerSchema = z.enum([
   'SPY', 'XLF', 'XLE', 'XLK', 'XLV', 'XLI', 'XLB', 'XLY', 'XLP', 'XLU', 'XLRE', 'XLC',
   'URTH', 'EFA', 'EWJ', 'EWG', 'EWU', 'EWZ', 'EWT', 'INDA', 'FXI', 'EWC', 'EWA',
@@ -76,6 +80,9 @@ export const vixSchema = z.object({
   change: z.number(),
   changePercent: z.number(),
   stale: z.literal(true).optional(),
+  historyStart: z.iso.date(),
+  interval: z.literal('1day'),
+  range: z.enum(['1D', '5D', '1M', '3M', '6M', 'YTD', '1Y', '2Y', '5Y', 'MAX']).optional(),
   history: z.array(vixBarSchema),
 });
 export const marketSchema = z.object({

@@ -7,7 +7,6 @@ import { historyLimit, type Bar, type Interval } from './providers.js';
 
 export type Listing = Instrument & { yahoo: string; twelve: string; mic: string };
 
-const vixHistoryLimit = 90;
 const vixTablesSql = `
   CREATE TABLE IF NOT EXISTS vix_bars (
     date TEXT PRIMARY KEY, open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL
@@ -376,9 +375,9 @@ export class Store {
   cachedVix() {
     const row = this.db.prepare('SELECT fetched_at FROM vix_refreshes WHERE id = 1').get();
     if (!row) return undefined;
-    const bars = (this.db.prepare(`
-      SELECT date, open, high, low, close FROM vix_bars ORDER BY date DESC LIMIT ?
-    `).all(vixHistoryLimit) as VixBar[]).reverse();
+    const bars = this.db.prepare(`
+      SELECT date, open, high, low, close FROM vix_bars ORDER BY date
+    `).all() as VixBar[];
     return { fetchedAt: Number(row.fetched_at), bars };
   }
 

@@ -295,7 +295,8 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs, relo
         <div className="grid gap-3 pt-3 md:grid-cols-[15rem_minmax(0,1fr)]">
           <Watchlists workspace={workspace} mode={mode} busy={busy} change={change} />
           <section className="min-w-0">
-            <VixContext vix={vixResult?.data} error={vixResult?.error} />
+            <VixContext vix={vixResult?.data} error={vixResult?.error} mode={mode} reloadToken={refresh}
+              onFetchingChange={fetching => fetching ? beginFetch() : endFetch()} />
             {stock?.fallbackFrom && (
               <p role="status" className="mb-3 text-sm text-amber-300">
                 {stock.fallbackFrom} could not load prices. Showing {stock.source}.
@@ -352,7 +353,8 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs, relo
       ) : (
         <>
           <div className="pt-3">
-            <VixContext vix={vixResult?.data} error={vixResult?.error} />
+            <VixContext vix={vixResult?.data} error={vixResult?.error} mode={mode} reloadToken={refresh}
+              onFetchingChange={fetching => fetching ? beginFetch() : endFetch()} />
           </div>
           {!workspaceError && <p role="status" className="pt-5 text-sm">Opening the local workspace…</p>}
         </>

@@ -334,7 +334,15 @@ test('Cboe VIX history parses, persists, and survives restart', async context =>
     assert.equal(sample.source, 'Sample data');
     assert.equal(sample.session, 'end of day');
     assert.equal(sample.asOf, sampleVixBars().at(-1)?.date);
+    assert.equal(sample.history.length, 90);
+    assert.equal(sample.interval, '1day');
+    const month = await new VixService(store).daily('sample', { range: '1M' });
+    const max = await new VixService(store).daily('sample', { range: 'MAX' });
+    assert.equal(month.range, '1M');
+    assert.ok(month.history.length < max.history.length);
+    assert.equal(max.history[0]?.date, max.historyStart);
     assert.equal(store.cachedVix()?.bars.at(-1)?.close, 15.7);
+    assert.ok((store.cachedVix()?.bars.length ?? 0) >= 3);
 
     const expire = new DatabaseSync(temp.file);
     expire.exec('UPDATE vix_refreshes SET fetched_at = 0');

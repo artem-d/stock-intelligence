@@ -6,7 +6,7 @@ import { intervalFromQuery } from './providers.js';
 import {
   changeSchema, earningsSchema, errorSchema, forecastSchema, marketQuery, marketSchema,
   resultsSchema, rotationQuery, rotationSchema, searchQuery, stockQuery, stockSchema,
-  symbolParams, vixSchema, workspaceSchema,
+  symbolParams, vixQuery, vixSchema, workspaceSchema,
 } from '../../contracts/api-contracts.js';
 import { type Store } from './store.js';
 import { MarketDataService, publicListing } from './market-data.js';
@@ -46,10 +46,11 @@ export const apiRoutes: FastifyPluginAsyncZod<{
   }));
   api.get('/workspace', { schema: { querystring: marketQuery, response: { 200: workspaceSchema } } }, () => store.workspace());
   api.get('/vix', {
-    schema: { querystring: marketQuery, response: { 200: vixSchema, 400: errorSchema, 502: errorSchema } },
+    schema: { querystring: vixQuery, response: { 200: vixSchema, 400: errorSchema, 502: errorSchema } },
   }, async (request, reply) => {
     try {
-      return await vix.daily(marketMode(request.query.mode));
+      const range = request.query.range ? chartRange(request.query.range) : undefined;
+      return await vix.daily(marketMode(request.query.mode), range ? { range } : {});
     } catch {
       return reply.code(502).send({ error: 'VIX history is temporarily unavailable.' });
     }

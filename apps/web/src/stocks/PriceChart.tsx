@@ -15,10 +15,10 @@ import { chartTime, formatChartTime, futureTimes, rightPad, sessionDate } from '
 import { emaPeriod, priceStudies, rangeVwap, smaPeriod, supportResistance } from './studies';
 import { volumeProfile } from './volume-profile';
 
-export function ChartIntervalControl({ interval, range, onChange }: {
-  interval: BarInterval; range: ChartRange; onChange: (value: string) => void;
+export function ChartIntervalControl({ interval, range, onChange, intervals }: {
+  interval: BarInterval; range: ChartRange; onChange: (value: string) => void; intervals?: readonly BarInterval[];
 }) {
-  const options = availableIntervals(range);
+  const options = intervals ?? availableIntervals(range);
   return (
     <label className="flex items-center gap-2 text-xs text-[#a2b4aa]">
       Interval
@@ -101,15 +101,19 @@ export type ChartQuote = {
 
 export default function PriceChart({
   bars, earnings, earningsError, showEarnings, interval, range, extendedHours, onIntervalChange, onRangeChange, onExtendedHoursChange, quote,
+  ranges = chartRanges, intervals, showExtendedHours = true, minBarSpacing,
 }: {
   bars: Bars; earnings?: Earnings; earningsError?: string; showEarnings: boolean;
   interval: BarInterval; range: ChartRange; extendedHours: boolean;
   onIntervalChange: (value: string) => void; onRangeChange: (value: ChartRange) => void;
   onExtendedHoursChange: (value: boolean) => void; quote?: ChartQuote;
+  ranges?: readonly ChartRange[]; intervals?: readonly BarInterval[]; showExtendedHours?: boolean;
+  minBarSpacing?: number;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi>(null);
   const lastBars = useRef<Bars>(null);
+  const lastRange = useRef<ChartRange>(range);
   const selectedRange = useRef<ChartRange>(range);
   const vwap = useRef<ISeriesApi<'Line'>>(null);
   const studyLabels = useRef(new Map<ISeriesApi<SeriesType>, StudyLabel>());
@@ -142,6 +146,7 @@ export default function PriceChart({
       timeScale: {
         borderColor: '#324044', fixLeftEdge: true, fixRightEdge: false, rightOffset: rightPad,
         lockVisibleTimeRangeOnResize: true, timeVisible: intraday, secondsVisible: false,
+        ...(minBarSpacing === undefined ? {} : { minBarSpacing }),
       },
       rightPriceScale: { borderColor: '#324044' },
       crosshair: {
@@ -226,7 +231,7 @@ export default function PriceChart({
       lastBars.current = null;
       chart.remove();
     };
-  }, [interval]);
+  }, [interval, minBarSpacing]);
 
   useEffect(() => {
     const chart = chartRef.current!;
@@ -234,8 +239,9 @@ export default function PriceChart({
     const previousBars = lastBars.current;
     const view = previousBars ? scale.getVisibleLogicalRange() : null;
     let shift = 0;
-    let keepView = Boolean(view);
-    if (view && previousBars && previousBars !== bars) {
+    let keepView = Boolean(view) && lastRange.current === range
+      && previousBars?.[0]?.date === bars[0]?.date;
+    if (keepView && view && previousBars && previousBars !== bars) {
       if (view.to >= previousBars.length - 1.5) {
         shift = bars.length - previousBars.length;
       } else {
@@ -352,6 +358,7 @@ export default function PriceChart({
     if (bars.length) scale.setVisibleLogicalRange(view && keepView
       ? { from: view.from + shift, to: view.to + shift } : { from: start, to: visibleEnd(bars.length) });
     lastBars.current = bars;
+    lastRange.current = range;
   }, [bars, data, earnings, enabled, extendedHours, hasVolume, interval, range, style]);
 
   function showRange(next: ChartRange) {
@@ -396,16 +403,18 @@ export default function PriceChart({
       ? 'fixed inset-0 z-40 flex flex-col bg-[#121a1d] p-3 sm:p-4'
       : undefined}>
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <ChartIntervalControl interval={interval} range={range} onChange={onIntervalChange} />
+        <ChartIntervalControl interval={interval} range={range} onChange={onIntervalChange} intervals={intervals} />
         <div className="flex flex-wrap gap-1" role="group" aria-label="Date range">
-          {chartRanges.map(item => (
+          {ranges.map(item => (
             <button key={item} type="button" className={control} aria-pressed={item === range} onClick={() => showRange(item)}>{item}</button>
           ))}
           <button type="button" className={control} onClick={() => showRange(range)}>Reset zoom</button>
         </div>
-        <button type="button" className={control} aria-pressed={extendedHours} onClick={() => onExtendedHoursChange(!extendedHours)}>
-          Extended hours
-        </button>
+        {showExtendedHours && (
+          <button type="button" className={control} aria-pressed={extendedHours} onClick={() => onExtendedHoursChange(!extendedHours)}>
+            Extended hours
+          </button>
+        )}
         <div className="flex gap-1" role="group" aria-label="Chart type">
           {(['Candles', 'Line'] as const).map(item => (
             <button key={item} type="button" className={control} aria-pressed={item === style} onClick={() => setStyle(item)}>{item}</button>

@@ -153,6 +153,23 @@ export function availableIntervals(range: ChartRange, provider: ProviderKind = '
   return coarser.filter(interval => intervalServesRange(interval, range, provider, end));
 }
 
+export const vixChartRanges = ['5D', '1M', '3M', '6M', 'YTD', '1Y', '2Y', '5Y', 'MAX'] as const;
+export type VixChartRange = typeof vixChartRanges[number];
+export const vixChartIntervals = ['1d'] as const;
+
+export function vixChartRange(value: unknown): VixChartRange {
+  return vixChartRanges.includes(value as VixChartRange) ? value as VixChartRange : '3M';
+}
+
+export function vixRangeCovered(range: ChartRange, historyStart: string, asOf: string) {
+  if (range === 'MAX' || range === '5D') return historyStart <= asOf;
+  return historyStart <= rangeStartDate(range, new Date(asOf + 'T00:00:00Z')).toISOString().slice(0, 10);
+}
+
+export function availableVixRanges(historyStart: string, asOf: string) {
+  return vixChartRanges.filter(range => vixRangeCovered(range, historyStart, asOf));
+}
+
 export const studyWarmupBars = 200;
 
 export function sessionDate(value: string) {
