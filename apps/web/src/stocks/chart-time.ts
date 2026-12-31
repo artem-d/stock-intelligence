@@ -37,9 +37,9 @@ function nextSessionDate(date: string) {
 
 export function futureTimes(last: string, interval: BarInterval, count = futureBars): Time[] {
   const times: Time[] = [];
-  if (interval === '15m' || interval === '1h') {
+  if (interval === '1min' || interval === '5min' || interval === '15m' || interval === '30m' || interval === '1h' || interval === '4h') {
     const start = Math.floor(Date.parse(last) / 1000);
-    const step = interval === '15m' ? 900 : 3600;
+    const step = interval === '1min' ? 60 : interval === '5min' ? 300 : interval === '15m' ? 900 : interval === '30m' ? 1800 : interval === '1h' ? 3600 : 14400;
     for (let i = 1; i <= count; i++) times.push((start + i * step) as UTCTimestamp);
     return times;
   }

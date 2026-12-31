@@ -183,16 +183,23 @@ test('weekly and monthly bars stay separate from daily bars and survive an earli
 });
 
 test('sample history uses the requested bar interval', () => {
+  const minute = sampleBars('AAPL', '1min', true);
+  const five = sampleBars('AAPL', '5min', true);
   const fifteen = sampleBars('AAPL', '15min', true);
+  const thirty = sampleBars('AAPL', '30min', true);
   const hourly = sampleBars('AAPL', '1hour', true);
+  const fourHour = sampleBars('AAPL', '4hour', true);
   const daily = sampleBars('AAPL', '1day', true);
   const weekly = sampleBars('AAPL', '1week', true);
   const monthly = sampleBars('AAPL', '1month', true);
+  const ranged = sampleBars('AAPL', '1day', true, '1M');
   assert.equal(fifteen.length, 572);
   assert.equal(hourly.length, 500);
   assert.equal(daily.length, 500);
   assert.equal(weekly.length, 260);
   assert.equal(monthly.length, 120);
+  assert.ok(minute.length > 0 && five.length > 0 && thirty.length > 0 && fourHour.length > 0);
+  assert.ok(ranged.length < daily.length);
   assert.match(fifteen[0].date, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
   assert.ok(fifteen[1].date > fifteen[0].date);
   assert.equal(fifteen.at(-1)?.date, '2026-02-27T20:45:00.000Z');
@@ -351,6 +358,41 @@ test('Cboe VIX history parses, persists, and survives restart', async context =>
   } finally {
     store.close();
     temp.remove();
+  }
+});
+
+test('chart ranges reuse cached bars and fetch only a missing older span', async context => {
+  const store = new Store(':memory:', []);
+  const instrument = fixture('UNIT');
+  const recent = Array.from({ length: 80 }, (_, i) => {
+    const date = new Date(Date.UTC(2026, 9, 1 + i)).toISOString().slice(0, 10);
+    return { ...bar, date, close: 11 + i / 100 };
+  }).filter(item => {
+    const day = new Date(item.date + 'T00:00:00Z').getUTCDay();
+    return day !== 0 && day !== 6;
+  });
+  try {
+    store.saveBars(instrument, 'Yahoo Finance', recent);
+    const yahooRequest = context.mock.method(yahoo, 'chart', async (_symbol: string, query: { period1: Date }) => ({
+      meta: { symbol: 'UNIT', currency: 'USD', exchangeName: 'NMS', exchangeTimezoneName: 'America/New_York' },
+      quotes: [{ date: query.period1, open: 10, high: 12, low: 9, close: 10.5, volume: 100 }],
+    }));
+    const data = new MarketDataService(store, { credits: 8 });
+    const first = await data.prices(instrument, 'yahoo', { interval: '1day', range: '1M', extendedHours: false });
+    assert.ok(first.bars.length > 0);
+    assert.ok(first.bars.length <= recent.length);
+    const cachedCalls = yahooRequest.mock.callCount();
+    const second = await data.prices(instrument, 'yahoo', { interval: '1day', range: '1M', extendedHours: false });
+    assert.equal(yahooRequest.mock.callCount(), cachedCalls);
+    assert.equal(second.bars.length, first.bars.length);
+
+    const expire = store.cachedBars('UNIT', 'Yahoo Finance');
+    assert.ok(expire);
+    const older = await data.prices(instrument, 'yahoo', { interval: '1day', range: '1Y', extendedHours: false });
+    assert.ok(yahooRequest.mock.callCount() > cachedCalls);
+    assert.ok(older.bars[0].date <= first.bars[0].date);
+  } finally {
+    store.close();
   }
 });
 

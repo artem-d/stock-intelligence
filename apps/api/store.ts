@@ -33,8 +33,8 @@ export class Store {
       this.db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
       this.transaction(() => {
         let version = this.schemaVersion();
-        if (version === 5) return;
-        if (version !== 0 && (version < 1 || version > 5)) {
+        if (version === 6) return;
+        if (version !== 0 && (version < 1 || version > 6)) {
           throw new Error('Unsupported database schema version.');
         }
         if (version === 0) {
@@ -53,7 +53,11 @@ export class Store {
           this.migrateToFifteenMinute();
           version = this.schemaVersion();
         }
-        if (version < 5) this.migrateToVix();
+        if (version < 5) {
+          this.migrateToVix();
+          version = this.schemaVersion();
+        }
+        if (version < 6) this.migrateToMinuteIntervals();
       });
     } catch (error) {
       this.db.close();
@@ -90,13 +94,13 @@ export class Store {
       ) STRICT;
       CREATE TABLE price_bars (
         symbol TEXT NOT NULL REFERENCES instruments(symbol), provider TEXT NOT NULL,
-        interval TEXT NOT NULL CHECK(interval IN ('15min', '1hour', '1day', '1week', '1month')), date TEXT NOT NULL,
+        interval TEXT NOT NULL CHECK(interval IN ('1min', '5min', '15min', '30min', '1hour', '4hour', '1day', '1week', '1month')), date TEXT NOT NULL,
         open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL, volume REAL,
         PRIMARY KEY(symbol, provider, interval, date)
       ) STRICT;
       CREATE TABLE price_refreshes (
         symbol TEXT NOT NULL REFERENCES instruments(symbol), provider TEXT NOT NULL,
-        interval TEXT NOT NULL CHECK(interval IN ('15min', '1hour', '1day', '1week', '1month')), fetched_at INTEGER NOT NULL,
+        interval TEXT NOT NULL CHECK(interval IN ('1min', '5min', '15min', '30min', '1hour', '4hour', '1day', '1week', '1month')), fetched_at INTEGER NOT NULL,
         PRIMARY KEY(symbol, provider, interval)
       ) STRICT;
     `);
@@ -110,7 +114,7 @@ export class Store {
     const selected = seed[0] ?? null;
     this.db.prepare('UPDATE watchlists SET selected = ? WHERE id = 1').run(selected);
     this.db.prepare('INSERT INTO workspace VALUES (1, 1, ?)').run(selected);
-    this.db.exec('PRAGMA user_version = 5');
+    this.db.exec('PRAGMA user_version = 6');
   }
 
   private migrateToIntervalKeys() {
@@ -191,6 +195,29 @@ export class Store {
   private migrateToVix() {
     this.db.exec(vixTablesSql);
     this.db.exec('PRAGMA user_version = 5');
+  }
+
+  private migrateToMinuteIntervals() {
+    this.db.exec(`
+      CREATE TABLE price_bars_v6 (
+        symbol TEXT NOT NULL REFERENCES instruments(symbol), provider TEXT NOT NULL,
+        interval TEXT NOT NULL CHECK(interval IN ('1min', '5min', '15min', '30min', '1hour', '4hour', '1day', '1week', '1month')), date TEXT NOT NULL,
+        open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL, volume REAL,
+        PRIMARY KEY(symbol, provider, interval, date)
+      ) STRICT;
+      INSERT INTO price_bars_v6 SELECT * FROM price_bars;
+      DROP TABLE price_bars;
+      ALTER TABLE price_bars_v6 RENAME TO price_bars;
+      CREATE TABLE price_refreshes_v6 (
+        symbol TEXT NOT NULL REFERENCES instruments(symbol), provider TEXT NOT NULL,
+        interval TEXT NOT NULL CHECK(interval IN ('1min', '5min', '15min', '30min', '1hour', '4hour', '1day', '1week', '1month')), fetched_at INTEGER NOT NULL,
+        PRIMARY KEY(symbol, provider, interval)
+      ) STRICT;
+      INSERT INTO price_refreshes_v6 SELECT * FROM price_refreshes;
+      DROP TABLE price_refreshes;
+      ALTER TABLE price_refreshes_v6 RENAME TO price_refreshes;
+      PRAGMA user_version = 6;
+    `);
   }
 
   private transaction<T>(run: () => T): T {
@@ -315,25 +342,35 @@ export class Store {
     return { fetchedAt: Number(row.fetched_at), bars };
   }
 
+  mergeBars(listing: Listing, provider: LiveProvider, bars: Bar[], interval: Interval = '1day', touch = false) {
+    return this.transaction(() => this.writeBars(listing, provider, bars, interval, touch, false));
+  }
+
   saveBars(listing: Listing, provider: LiveProvider, bars: Bar[], interval: Interval = '1day') {
-    return this.transaction(() => {
-      const latest = this.db.prepare(`
-        SELECT date FROM price_bars WHERE symbol = ? AND provider = ? AND interval = ? ORDER BY date DESC LIMIT 1
-      `).get(listing.symbol, provider, interval)?.date as string | undefined;
-      const incoming = bars.reduce((date, bar) => bar.date > date ? bar.date : date, '');
-      if (!incoming || (latest && incoming < latest)) return undefined;
-      this.saveListing(listing);
-      const upsert = this.db.prepare(`
-        INSERT INTO price_bars VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(symbol, provider, interval, date) DO UPDATE SET open = excluded.open, high = excluded.high,
-        low = excluded.low, close = excluded.close, volume = excluded.volume
-      `);
-      for (const bar of bars) {
-        upsert.run(listing.symbol, provider, interval, bar.date, bar.open, bar.high, bar.low, bar.close, bar.volume);
-      }
+    return this.transaction(() => this.writeBars(listing, provider, bars, interval, true, true));
+  }
+
+  private writeBars(
+    listing: Listing, provider: LiveProvider, bars: Bar[], interval: Interval, touch: boolean, rejectOlder: boolean,
+  ) {
+    const latest = this.db.prepare(`
+      SELECT date FROM price_bars WHERE symbol = ? AND provider = ? AND interval = ? ORDER BY date DESC LIMIT 1
+    `).get(listing.symbol, provider, interval)?.date as string | undefined;
+    const incoming = bars.reduce((date, bar) => bar.date > date ? bar.date : date, '');
+    if (!incoming || (rejectOlder && latest && incoming < latest)) return undefined;
+    this.saveListing(listing);
+    const upsert = this.db.prepare(`
+      INSERT INTO price_bars VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(symbol, provider, interval, date) DO UPDATE SET open = excluded.open, high = excluded.high,
+      low = excluded.low, close = excluded.close, volume = excluded.volume
+    `);
+    for (const bar of bars) {
+      upsert.run(listing.symbol, provider, interval, bar.date, bar.open, bar.high, bar.low, bar.close, bar.volume);
+    }
+    if (touch || !latest || incoming >= latest) {
       this.db.prepare('INSERT OR REPLACE INTO price_refreshes VALUES (?, ?, ?, ?)').run(listing.symbol, provider, interval, Date.now());
-      return this.cachedBars(listing.symbol, provider, interval)!.bars;
-    });
+    }
+    return this.cachedBars(listing.symbol, provider, interval)!.bars;
   }
 
   cachedVix() {

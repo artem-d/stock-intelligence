@@ -1,6 +1,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyRequest } from 'fastify';
 import { marketMode } from '../../contracts/market-mode.js';
+import { chartRange } from '../../contracts/chart.js';
 import { intervalFromQuery } from './providers.js';
 import {
   changeSchema, earningsSchema, errorSchema, forecastSchema, marketQuery, marketSchema,
@@ -105,6 +106,8 @@ export const apiRoutes: FastifyPluginAsyncZod<{
     }, async (request, reply) => {
       const mode = marketMode(request.query.mode);
       const interval = forecast ? '1day' : intervalFromQuery(request.query.interval);
+      const range = forecast ? 'MAX' : chartRange(request.query.range);
+      const extendedHours = forecast ? false : request.query.extended !== '0' && request.query.extended !== 'false';
       let listing;
       try {
         listing = await marketData.resolve(request.params.symbol, mode);
@@ -114,14 +117,21 @@ export const apiRoutes: FastifyPluginAsyncZod<{
       if (!listing) return reply.code(404).send({ error: 'Unknown U.S. stock or ETF.' });
       let prices;
       try {
-        prices = await marketData.prices(listing, mode, interval);
+        prices = forecast
+          ? await marketData.prices(listing, mode, interval)
+          : await marketData.prices(listing, mode, { interval, range, extendedHours });
       } catch (error) {
         const message = error instanceof Error && error.message.endsWith(`could not load ${listing.symbol}.`)
           ? error.message : 'Could not load stock history.';
         return reply.code(502).send({ error: message });
       }
       const { bars, ...source } = prices;
-      const recent = bars.slice(interval === '15min' ? -bars.length : interval === '1hour' || interval === '1day' ? -252 : interval === '1week' ? -52 : -12);
+      if (!bars.length) return reply.code(502).send({ error: 'Could not load stock history.' });
+      const recent = bars.slice(
+        interval === '1min' || interval === '5min' || interval === '15min' || interval === '30min' || interval === '4hour'
+          ? -bars.length
+          : interval === '1hour' || interval === '1day' ? -252 : interval === '1week' ? -52 : -12,
+      );
       if (forecast) {
         try {
           return { ...await runForecast(python, barIndicators(bars.slice(-252))), ...source };

@@ -1,5 +1,6 @@
 import type { IPrimitivePaneView, ISeriesApi, ISeriesPrimitive, ITimeScaleApi, Time } from 'lightweight-charts';
 import type { Earnings, StockData } from '../../../../contracts/api-contracts';
+import { sessionKind } from '../../../../contracts/chart';
 import { chartTime, sessionDate } from './chart-time';
 
 type PriceCoordinates = Pick<ISeriesApi<'Line'>, 'priceToCoordinate'>;
@@ -35,6 +36,34 @@ export function bandFill(
           context.closePath();
           context.fillStyle = '#55c7a019';
           context.fill();
+        });
+      },
+    }),
+  }];
+  return { paneViews: () => views };
+}
+
+export function sessionBands(
+  scale: ITimeScaleApi<Time>,
+  bars: StockData['bars'],
+): ISeriesPrimitive<Time> {
+  const views: IPrimitivePaneView[] = [{
+    zOrder: () => 'bottom',
+    renderer: () => ({
+      draw(target) {
+        target.useMediaCoordinateSpace(({ context, mediaSize }) => {
+          for (let i = 0; i < bars.length; i++) {
+            const kind = sessionKind(bars[i].date);
+            if (kind !== 'pre' && kind !== 'after') continue;
+            const time = chartTime(bars[i].date);
+            const x = scale.timeToCoordinate(time);
+            if (x === null) continue;
+            const next = bars[i + 1] ? scale.timeToCoordinate(chartTime(bars[i + 1].date)) : null;
+            const prev = bars[i - 1] ? scale.timeToCoordinate(chartTime(bars[i - 1].date)) : null;
+            const half = next !== null ? Math.max(1, (next - x) / 2) : prev !== null ? Math.max(1, (x - prev) / 2) : 3;
+            context.fillStyle = kind === 'pre' ? '#35527aaa' : '#6a4a32aa';
+            context.fillRect(x - half, 0, half * 2, mediaSize.height);
+          }
         });
       },
     }),
