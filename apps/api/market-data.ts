@@ -1,10 +1,20 @@
 import type { LiveProvider, MarketMode, PriceSource } from '../../contracts/market-mode.js';
+import { chartRange, isExtendedHours, isIntraday, parseInterval, type ChartRange, type Interval } from '../../contracts/chart.js';
 import { symbolSchema, type Earnings, type Instrument } from '../../contracts/api-contracts.js';
-import { providerBars, sampleBars, sourceName, stockPriceFreshness, usMarketMic, yahoo, type Bar, type Interval, type MarketConfig } from './providers.js';
+import {
+  coversRange, neededStart, providerBars, sampleBars, sliceBars, sourceName, stockPriceFreshness, usMarketMic, yahoo,
+  type Bar, type HistoryRequest, type MarketConfig,
+} from './providers.js';
 import { Store, type Listing } from './store.js';
 
 const searchFreshness = 15 * 60_000;
 const publicListing = ({ symbol, name, kind }: Listing): Instrument => ({ symbol, name, kind });
+
+export type PriceRequest = {
+  interval?: Interval;
+  range?: ChartRange;
+  extendedHours?: boolean;
+};
 
 export class MarketDataService {
   private searches = new Map<string, { expires: number; listings: Promise<Listing[]> }>();
@@ -62,12 +72,27 @@ export class MarketDataService {
     return (await this.lookup(canonical)).find(item => item.symbol === canonical);
   }
 
-  prices(listing: Listing, mode: MarketMode, interval: Interval = '1day'): Promise<PriceSource & { bars: Bar[]; stale?: true }> {
-    if (mode === 'sample') return Promise.resolve({ source: 'Sample data', bars: sampleBars(listing.symbol, interval, true) });
-    const key = JSON.stringify([listing.symbol, mode, interval]);
-    const request = this.pendingPrices.get(key);
-    if (request) return request;
-    const work = this.loadPrices(listing, mode, interval).finally(() => this.pendingPrices.delete(key));
+  prices(listing: Listing, mode: MarketMode, interval: Interval | PriceRequest = '1day'): Promise<PriceSource & { bars: Bar[]; stale?: true }> {
+    const request: Required<PriceRequest> = typeof interval === 'string'
+      ? { interval, range: 'MAX', extendedHours: false }
+      : {
+        interval: interval.interval ?? '1day',
+        range: interval.range ?? '3M',
+        extendedHours: interval.extendedHours ?? true,
+      };
+    if (mode === 'sample') {
+      const bars = sampleBars(listing.symbol, request.interval, true, request.range, request.extendedHours);
+      const last = bars.at(-1)?.date;
+      const end = last ? new Date(last.length > 10 ? last : last + 'T00:00:00Z') : new Date();
+      return Promise.resolve({
+        source: 'Sample data',
+        bars: sliceBars(bars, request.range, request.interval, request.extendedHours, end),
+      });
+    }
+    const key = JSON.stringify([listing.symbol, mode, request.interval, request.range, request.extendedHours]);
+    const pending = this.pendingPrices.get(key);
+    if (pending) return pending;
+    const work = this.loadPrices(listing, mode, request).finally(() => this.pendingPrices.delete(key));
     this.pendingPrices.set(key, work);
     return work;
   }
@@ -108,35 +133,86 @@ export class MarketDataService {
     return result;
   }
 
-  private async loadPrices(listing: Listing, mode: MarketMode, interval: Interval): Promise<PriceSource & { bars: Bar[]; stale?: true }> {
+  private historyRequest(request: Required<PriceRequest>, start?: Date, end?: Date): HistoryRequest {
+    return { interval: request.interval, range: request.range, extendedHours: request.extendedHours, start, end };
+  }
+
+  private async loadPrices(listing: Listing, mode: MarketMode, request: Required<PriceRequest>): Promise<PriceSource & { bars: Bar[]; stale?: true }> {
     const primary = mode === 'yahoo' ? 'Yahoo Finance' : sourceName(this.market);
     const backup: LiveProvider = primary === 'Yahoo Finance' ? 'Twelve Data' : 'Yahoo Finance';
     const providers: LiveProvider[] = this.market.twelveDataKey ? [primary, backup] : [primary];
     const sourceFields = (source: LiveProvider): PriceSource =>
       source === primary ? { source } : { source, fallbackFrom: primary };
+    const end = new Date();
 
     for (const source of providers) {
-      const saved = this.store.cachedBars(listing.symbol, source, interval);
-      if (saved?.bars.length && Date.now() - saved.fetchedAt < stockPriceFreshness) {
-        return { ...sourceFields(source), bars: saved.bars };
+      const saved = this.store.cachedBars(listing.symbol, source, request.interval);
+      const fresh = Boolean(saved?.bars.length && Date.now() - saved.fetchedAt < stockPriceFreshness);
+      const covered = Boolean(saved?.bars.length && coversRange(saved.bars, request.range, request.interval, end));
+      const missingExtended = (bars: Bar[]) =>
+        request.extendedHours && isIntraday(request.interval) && source === 'Twelve Data'
+        && this.market.twelveDataKey && !bars.some(bar => isExtendedHours(bar.date));
+      if (saved?.bars.length && fresh && covered) {
+        const sliced = sliceBars(saved.bars, request.range, request.interval, request.extendedHours, end);
+        if (!missingExtended(sliced)) return { ...sourceFields(source), bars: sliced };
       }
-      let bars;
       try {
         const ticker = source === 'Yahoo Finance' ? listing.yahoo : listing.twelve;
-        bars = await providerBars(this.market, source, ticker, interval, true, listing.mic);
+        if (saved?.bars.length && covered && !fresh) {
+          const latest = saved.bars.at(-1)!.date;
+          const start = new Date(latest.length > 10 ? latest : latest + 'T00:00:00Z');
+          const bars = await providerBars(this.market, source, ticker, request.interval, true, listing.mic, this.historyRequest(request, start, end));
+          const persisted = this.store.saveBars(listing, source, bars, request.interval) ?? this.store.mergeBars(listing, source, bars, request.interval, true);
+          if (persisted) {
+            const sliced = sliceBars(persisted, request.range, request.interval, request.extendedHours, end);
+            if (!missingExtended(sliced)) return { ...sourceFields(source), bars: sliced };
+          }
+        } else if (saved?.bars.length && !covered) {
+          const missingEnd = new Date(saved.bars[0].date.length > 10 ? saved.bars[0].date : saved.bars[0].date + 'T00:00:00Z');
+          const missingStart = neededStart(this.historyRequest(request, undefined, end));
+          if (missingStart < missingEnd) {
+            const older = await providerBars(this.market, source, ticker, request.interval, true, listing.mic, this.historyRequest(request, missingStart, missingEnd));
+            this.store.mergeBars(listing, source, older, request.interval, false);
+          }
+          if (!fresh) {
+            const latest = saved.bars.at(-1)!.date;
+            const start = new Date(latest.length > 10 ? latest : latest + 'T00:00:00Z');
+            const newer = await providerBars(this.market, source, ticker, request.interval, true, listing.mic, this.historyRequest(request, start, end));
+            this.store.saveBars(listing, source, newer, request.interval) ?? this.store.mergeBars(listing, source, newer, request.interval, true);
+          }
+          const merged = this.store.cachedBars(listing.symbol, source, request.interval);
+          if (merged?.bars.length) {
+            const sliced = sliceBars(merged.bars, request.range, request.interval, request.extendedHours, end);
+            if (!missingExtended(sliced)) return { ...sourceFields(source), bars: sliced };
+          }
+        } else {
+          const bars = await providerBars(
+            this.market, source, ticker, request.interval, true, listing.mic,
+            this.historyRequest(request, neededStart(this.historyRequest(request, undefined, end)), end),
+          );
+          const persisted = this.store.saveBars(listing, source, bars, request.interval);
+          if (persisted) {
+            const sliced = sliceBars(persisted, request.range, request.interval, request.extendedHours, end);
+            if (!missingExtended(sliced)) return { ...sourceFields(source), bars: sliced };
+          }
+        }
       } catch {
         continue;
       }
-      const persisted = this.store.saveBars(listing, source, bars, interval);
-      if (persisted) return { ...sourceFields(source), bars: persisted };
     }
-    const mostRecent = [primary, backup].map(source => ({ source, cached: this.store.cachedBars(listing.symbol, source, interval) }))
+    const mostRecent = [primary, backup].map(source => ({ source, cached: this.store.cachedBars(listing.symbol, source, request.interval) }))
       .filter(item => item.cached?.bars.length).sort((a, b) =>
       b.cached!.bars.at(-1)!.date.localeCompare(a.cached!.bars.at(-1)!.date)
       || b.cached!.fetchedAt - a.cached!.fetchedAt)[0];
-    if (mostRecent?.cached) return { ...sourceFields(mostRecent.source), bars: mostRecent.cached.bars, stale: true };
+    if (mostRecent?.cached) {
+      return {
+        ...sourceFields(mostRecent.source),
+        bars: sliceBars(mostRecent.cached.bars, request.range, request.interval, request.extendedHours, end),
+        stale: true,
+      };
+    }
     throw new Error(`${providers.join(' and ')} could not load ${listing.symbol}.`);
   }
 }
 
-export { publicListing };
+export { publicListing, parseInterval, chartRange };

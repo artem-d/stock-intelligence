@@ -1,5 +1,6 @@
 import type { IPrimitivePaneView, ISeriesApi, ISeriesPrimitive, ITimeScaleApi, Time } from 'lightweight-charts';
 import type { Earnings, StockData } from '../../../../contracts/api-contracts';
+import { sessionKind } from '../../../../contracts/chart';
 import { chartTime, sessionDate } from './chart-time';
 
 type PriceCoordinates = Pick<ISeriesApi<'Line'>, 'priceToCoordinate'>;
@@ -35,6 +36,54 @@ export function bandFill(
           context.closePath();
           context.fillStyle = '#55c7a019';
           context.fill();
+        });
+      },
+    }),
+  }];
+  return { paneViews: () => views };
+}
+
+export function sessionBands(
+  scale: ITimeScaleApi<Time>,
+  bars: StockData['bars'],
+): ISeriesPrimitive<Time> {
+  const views: IPrimitivePaneView[] = [{
+    zOrder: () => 'bottom',
+    renderer: () => ({
+      draw(target) {
+        target.useMediaCoordinateSpace(({ context, mediaSize }) => {
+          const xAt = (index: number) => {
+            if (index < 0 || index >= bars.length) return null;
+            return scale.timeToCoordinate(chartTime(bars[index].date));
+          };
+          const halfBar = (index: number) => {
+            const x = xAt(index);
+            if (x === null) return 3;
+            const next = xAt(index + 1);
+            const prev = xAt(index - 1);
+            if (next !== null) return Math.max(1, (next - x) / 2);
+            if (prev !== null) return Math.max(1, (x - prev) / 2);
+            return 3;
+          };
+          let i = 0;
+          while (i < bars.length) {
+            const kind = sessionKind(bars[i].date);
+            if (kind !== 'pre' && kind !== 'after') {
+              i++;
+              continue;
+            }
+            let end = i + 1;
+            while (end < bars.length && sessionKind(bars[end].date) === kind) end++;
+            const first = xAt(i);
+            const last = xAt(end - 1);
+            if (first !== null && last !== null) {
+              const left = Math.round(first - halfBar(i));
+              const right = Math.round(last + halfBar(end - 1));
+              context.fillStyle = kind === 'pre' ? '#35527aaa' : '#6a4a32aa';
+              context.fillRect(left, 0, Math.max(1, right - left), mediaSize.height);
+            }
+            i = end;
+          }
         });
       },
     }),

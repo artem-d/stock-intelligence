@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChartLine } from 'lucide-react';
 import { barInterval, type BarInterval, type MarketMode } from '../../../../contracts/market-mode';
+import {
+  chartRange, intervalServesRange, rangeStartDate, sensibleInterval, sessionKind, type ChartRange,
+} from '../../../../contracts/chart';
 import type { Earnings, Forecast, StockData, VixData, Workspace, WorkspaceChange } from '../../../../contracts/api-contracts';
 import PriceChart, { ChartIntervalControl } from './PriceChart';
 import VixContext from './VixContext';
@@ -52,8 +55,31 @@ const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD
 const changeFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', signDisplay: 'exceptZero' });
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', signDisplay: 'exceptZero', maximumFractionDigits: 2 });
 const atrLabels: Record<BarInterval, string> = {
-  '15m': '14-bar ATR', '1h': '14-hour ATR', '1d': '14-day ATR', '1w': '14-week ATR', '1m': '14-month ATR',
+  '1min': '14-bar ATR', '5min': '14-bar ATR', '15m': '14-bar ATR', '30m': '14-bar ATR',
+  '1h': '14-hour ATR', '4h': '14-bar ATR', '1d': '14-day ATR', '1w': '14-week ATR', '1m': '14-month ATR',
 };
+
+function mergeBars(previous: StockData['bars'], next: StockData['bars']) {
+  const bars = new Map(previous.map(bar => [bar.date, bar]));
+  for (const bar of next) bars.set(bar.date, bar);
+  return [...bars.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function coversHeld(bars: StockData['bars'], range: ChartRange, heldRange?: ChartRange) {
+  if (!bars.length) return false;
+  if (range === 'MAX') return heldRange === 'MAX';
+  if (heldRange === 'MAX') return true;
+  const last = bars.at(-1)!.date;
+  const end = new Date(last.length > 10 ? last : last + 'T00:00:00Z');
+  const cutoff = rangeStartDate(range, end).toISOString();
+  if (heldRange && rangeStartDate(heldRange, end) <= rangeStartDate(range, end)) return true;
+  return bars[0].date <= cutoff || bars[0].date.slice(0, 10) <= cutoff.slice(0, 10);
+}
+
+function visibleBars(bars: StockData['bars'], extendedHours: boolean) {
+  if (extendedHours) return bars;
+  return bars.filter(bar => bar.date.length <= 10 || sessionKind(bar.date) === 'regular');
+}
 
 function sameBars(previous: StockData['bars'], next: StockData['bars']) {
   return previous.length === next.length && previous.every((bar, index) => {
@@ -77,14 +103,19 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs, relo
   const [vix, setVix] = useState<{ key: string; data?: VixData; error?: string }>();
   const [refresh, setRefresh] = useState(0);
   const [interval, setInterval] = useState<BarInterval>(() => barInterval(localStorage.getItem('bar-interval')));
+  const [range, setRange] = useState<ChartRange>(() => chartRange(localStorage.getItem('chart-range')));
+  const [extendedHours, setExtendedHours] = useState(() => localStorage.getItem('extended-hours') !== '0');
   const reloadPrices = useRef<() => void>(null);
   const inflight = useRef(0);
+  const held = useRef(new Map<string, StockData>());
+  const heldRange = useRef(new Map<string, ChartRange>());
   const symbol = workspace?.selected?.symbol;
   const kind = workspace?.selected?.kind;
   const key = `${symbol}:${mode}:${interval}`;
   const atrLabel = atrLabels[interval];
   const result = loaded?.key === key ? loaded : undefined;
-  const stock = result?.stock;
+  const stock = result?.stock ? { ...result.stock, bars: visibleBars(result.stock.bars, extendedHours) } : undefined;
+  const providerKind = mode === 'sample' ? 'sample' : mode === 'yahoo' ? 'yahoo' : 'market';
 
   function beginFetch() {
     inflight.current++;
@@ -114,24 +145,36 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs, relo
     const controller = new AbortController();
     let pending = false;
     let lastCheck = 0;
-    async function load() {
+    async function load(force = false) {
       if (pending) return;
+      const cached = held.current.get(key);
+      if (!force && cached && coversHeld(cached.bars, range, heldRange.current.get(key))) {
+        setLoaded({ key, stock: cached });
+        return;
+      }
       pending = true;
       lastCheck = Date.now();
       beginFetch();
       try {
-        const next = await apiRequest<StockData>(withMode('/stocks/' + encodeURIComponent(symbol!), mode, interval), {
+        const next = await apiRequest<StockData>(withMode('/stocks/' + encodeURIComponent(symbol!), mode, interval, range, true), {
           signal: controller.signal, cache: 'no-cache',
         });
         if (!controller.signal.aborted) {
+          const prior = held.current.get(key);
+          const stock = prior ? { ...next, bars: mergeBars(prior.bars, next.bars) } : next;
+          held.current.set(key, stock);
+          const previousRange = heldRange.current.get(key);
+          if (!previousRange || range === 'MAX' || rangeStartDate(range, new Date()) < rangeStartDate(previousRange, new Date())) {
+            heldRange.current.set(key, range);
+          }
           setLoaded(current => {
-            const prior = current?.key === key ? current.stock : undefined;
-            return { key, stock: prior && sameBars(prior.bars, next.bars) ? { ...next, bars: prior.bars } : next };
+            const previous = current?.key === key ? current.stock : undefined;
+            return { key, stock: previous && sameBars(previous.bars, stock.bars) ? { ...stock, bars: previous.bars } : stock };
           });
         }
       } catch (error) {
         if (!controller.signal.aborted) {
-          setLoaded(current => ({ key, stock: current?.key === key ? current.stock : undefined, error: (error as Error).message }));
+          setLoaded(current => ({ key, stock: current?.key === key ? current.stock : held.current.get(key), error: (error as Error).message }));
         }
       } finally {
         pending = false;
@@ -139,22 +182,22 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs, relo
       }
     }
     const poll = () => {
-      if (document.visibilityState === 'visible') void load();
+      if (document.visibilityState === 'visible') void load(true);
     };
     const resume = () => {
       if (Date.now() - lastCheck >= autoCheckMs) poll();
     };
     const timer = window.setInterval(poll, autoCheckMs);
     document.addEventListener('visibilitychange', resume);
-    reloadPrices.current = load;
-    poll();
+    reloadPrices.current = () => { void load(true); };
+    void load();
     return () => {
       controller.abort();
       reloadPrices.current = null;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', resume);
     };
-  }, [key, mode, interval, symbol, autoCheckMs]);
+  }, [key, mode, interval, symbol, autoCheckMs, range]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -203,8 +246,22 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs, relo
 
   function changeInterval(value: string) {
     const next = barInterval(value);
+    if (!intervalServesRange(next, range, providerKind)) return;
     setInterval(next);
     localStorage.setItem('bar-interval', next);
+  }
+
+  function changeRange(next: ChartRange) {
+    setRange(next);
+    localStorage.setItem('chart-range', next);
+    const auto = sensibleInterval(next, providerKind);
+    setInterval(auto);
+    localStorage.setItem('bar-interval', auto);
+  }
+
+  function changeExtendedHours(next: boolean) {
+    setExtendedHours(next);
+    localStorage.setItem('extended-hours', next ? '1' : '0');
   }
 
   function reload() {
@@ -217,6 +274,14 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs, relo
     if (!reloadToken) return;
     reload();
   }, [reloadToken]);
+
+  useEffect(() => {
+    if (!intervalServesRange(interval, range, providerKind)) {
+      const next = sensibleInterval(range, providerKind);
+      setInterval(next);
+      localStorage.setItem('bar-interval', next);
+    }
+  }, [interval, range, providerKind]);
 
   const last = stock?.bars.at(-1);
   const previous = stock?.bars.at(-2);
@@ -246,7 +311,8 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs, relo
                 {stock ? (
                   <PriceChart key={key} bars={stock.bars} earnings={earningsResult?.history}
                     earningsError={earningsResult?.error} showEarnings={kind === 'stock'}
-                    interval={interval} onIntervalChange={changeInterval}
+                    interval={interval} range={range} extendedHours={extendedHours}
+                    onIntervalChange={changeInterval} onRangeChange={changeRange} onExtendedHoursChange={changeExtendedHours}
                     quote={{
                       name: workspace.selected?.name ?? symbol,
                       ticker: symbol,
@@ -267,7 +333,7 @@ export default function Stocks({ mode, error: connectionError, autoCheckMs, relo
                 ) : (
                   <>
                     <div className="mb-2">
-                      <ChartIntervalControl interval={interval} onChange={changeInterval} />
+                      <ChartIntervalControl interval={interval} range={range} onChange={changeInterval} />
                     </div>
                     <p className="grid min-h-56 place-items-center p-4 text-center text-sm text-[#a2b4aa]" role="status">
                       {result?.error ?? 'Loading prices…'}

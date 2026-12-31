@@ -18,7 +18,12 @@ const listName = z.string().trim().min(1).max(60);
 export const searchQuery = z.object({ q: z.string().trim().min(1).max(80), mode: marketModeSchema.optional() });
 export const stockQuery = z.object({
   mode: marketModeSchema.optional(),
-  interval: z.enum(['15m', '1h', '1d', '1w', '1m', '15min', '1hour', '1day', '1week', '1month']).optional(),
+  interval: z.enum([
+    '1min', '5min', '5m', '15m', '15min', '30m', '30min', '1h', '1hour', '60m',
+    '4h', '4hour', '1d', '1day', '1w', '1week', '1m', '1month', '1mo',
+  ]).optional(),
+  range: z.enum(['1D', '5D', '1M', '3M', '6M', 'YTD', '1Y', '2Y', '5Y', 'MAX']).optional(),
+  extended: z.enum(['0', '1', 'true', 'false']).optional(),
 });
 export const symbolParams = z.object({ symbol: symbolSchema });
 export const changeSchema = z.discriminatedUnion('action', [

@@ -5,36 +5,31 @@ import {
   type IChartApi, type ISeriesApi, type SeriesType, type Time,
 } from 'lightweight-charts';
 import type { BarInterval } from '../../../../contracts/market-mode';
+import {
+  availableIntervals, chartRanges, intervalLabels, rangeStartDate, sessionDate as chartSessionDate,
+  type ChartRange,
+} from '../../../../contracts/chart';
 import type { Earnings, StockData } from '../../../../contracts/api-contracts';
-import { bandFill, earningsMarkers } from './chart-overlays';
+import { bandFill, earningsMarkers, sessionBands } from './chart-overlays';
 import { chartTime, formatChartTime, futureTimes, rightPad, sessionDate } from './chart-time';
 import { emaPeriod, priceStudies, rangeVwap, smaPeriod, supportResistance } from './studies';
 import { volumeProfile } from './volume-profile';
 
-const chartIntervals: { id: BarInterval; label: string }[] = [
-  { id: '15m', label: '15 min' },
-  { id: '1h', label: '1 hour' },
-  { id: '1d', label: '1 day' },
-  { id: '1w', label: '1 week' },
-  { id: '1m', label: '1 month' },
-];
-
-export function ChartIntervalControl({ interval, onChange }: {
-  interval: BarInterval; onChange: (value: string) => void;
+export function ChartIntervalControl({ interval, range, onChange }: {
+  interval: BarInterval; range: ChartRange; onChange: (value: string) => void;
 }) {
+  const options = availableIntervals(range);
   return (
     <label className="flex items-center gap-2 text-xs text-[#a2b4aa]">
       Interval
       <select className="rounded-md border border-[#36483f] bg-[#17231e] px-2 py-1 text-[#e9f4ee]"
         value={interval} onChange={event => onChange(event.target.value)}>
-        {chartIntervals.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+        {options.map(item => <option key={item} value={item}>{intervalLabels[item]}</option>)}
       </select>
     </label>
   );
 }
 
-const ranges = { '1M': 1, '3M': 3, '6M': 6, '1Y': 12 } as const;
-type Range = keyof typeof ranges;
 type Bars = StockData['bars'];
 
 const studies = [
@@ -57,17 +52,13 @@ type Hover = {
   labels: StudyValue[]; earnings?: Earnings['events'][number];
 };
 
-function rangeStart(bars: Bars, range: Range) {
+function rangeStart(bars: Bars, range: ChartRange) {
   if (!bars.length) return 0;
+  if (range === 'MAX') return 0;
   const last = bars.at(-1)!.date;
-  const date = new Date(last.length > 10 ? last : last + 'T00:00:00Z');
-  const day = date.getUTCDate();
-  date.setUTCDate(1);
-  date.setUTCMonth(date.getUTCMonth() - ranges[range]);
-  const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
-  date.setUTCDate(Math.min(day, lastDay));
-  const cutoff = date.toISOString().slice(0, 10);
-  return Math.max(0, bars.findIndex(bar => sessionDate(bar.date) >= cutoff));
+  const cutoff = rangeStartDate(range, new Date(last.length > 10 ? last : last + 'T00:00:00Z')).toISOString();
+  const index = bars.findIndex(bar => bar.date >= cutoff || chartSessionDate(bar.date) >= cutoff.slice(0, 10));
+  return Math.max(0, index < 0 ? 0 : index);
 }
 
 function withTimes<T extends { time: string }>(points: T[]) {
@@ -79,6 +70,10 @@ function visibleEnd(count: number) {
 }
 
 const control = 'rounded border border-[#354247] px-2 py-1 text-xs text-[#c6d6ce] hover:bg-[#28363a] aria-pressed:border-[#52716d] aria-pressed:bg-[#26383b] aria-pressed:text-[#d9f2e9] disabled:opacity-40';
+
+function intradayInterval(interval: BarInterval) {
+  return interval === '1min' || interval === '5min' || interval === '15m' || interval === '30m' || interval === '1h' || interval === '4h';
+}
 const studyOptions = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
 const axisStyle = { axisLabelTextColor: '#111714' };
 const vwapColor = '#62d4d6';
@@ -104,20 +99,24 @@ export type ChartQuote = {
   stats?: { label: string; value: string }[];
 };
 
-export default function PriceChart({ bars, earnings, earningsError, showEarnings, interval, onIntervalChange, quote }: {
+export default function PriceChart({
+  bars, earnings, earningsError, showEarnings, interval, range, extendedHours, onIntervalChange, onRangeChange, onExtendedHoursChange, quote,
+}: {
   bars: Bars; earnings?: Earnings; earningsError?: string; showEarnings: boolean;
-  interval: BarInterval; onIntervalChange: (value: string) => void; quote?: ChartQuote;
+  interval: BarInterval; range: ChartRange; extendedHours: boolean;
+  onIntervalChange: (value: string) => void; onRangeChange: (value: ChartRange) => void;
+  onExtendedHoursChange: (value: boolean) => void; quote?: ChartQuote;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi>(null);
   const lastBars = useRef<Bars>(null);
-  const selectedRange = useRef<Range>('3M');
+  const selectedRange = useRef<ChartRange>(range);
   const vwap = useRef<ISeriesApi<'Line'>>(null);
   const studyLabels = useRef(new Map<ISeriesApi<SeriesType>, StudyLabel>());
   const levelLabels = useRef(new Map<string, StudyValue>());
   const earningsLabels = useRef(new Map<string, Earnings['events'][number]>());
   const earningsOverlay = useRef<ReturnType<typeof earningsMarkers>>(null);
-  const [range, changeRange] = useState<Range>(selectedRange.current);
+  selectedRange.current = range;
   const [style, setStyle] = useState<'Candles' | 'Line'>('Candles');
   const [enabled, setEnabled] = useState<Study[]>(['sma', 'ema', 'bands', 'levels', 'volume', 'profile', 'earnings']);
   const [visible, setVisible] = useState<{ from: Time; to: Time } | null>(null);
@@ -129,7 +128,7 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
 
   useEffect(() => {
     const element = container.current!;
-    const intraday = interval === '15m' || interval === '1h';
+    const intraday = interval === '1min' || interval === '5min' || interval === '15m' || interval === '30m' || interval === '1h' || interval === '4h';
     const chart = createChart(element, {
       autoSize: true,
       layout: {
@@ -298,6 +297,7 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
       vwap.current = addLine(vwapColor, 'VWAP');
       updateVwap(vwap.current, bars.slice(start));
     }
+    if (intradayInterval(interval) && extendedHours) price.attachPrimitive(sessionBands(scale, bars));
     if (enabled.includes('profile') && hasVolume) price.attachPrimitive(volumeProfile(price, scale, bars));
     if (enabled.includes('earnings') && earnings?.events.length) {
       for (const event of earnings.events) earningsLabels.current.set('earnings:' + event.date, event);
@@ -352,11 +352,11 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
     if (bars.length) scale.setVisibleLogicalRange(view && keepView
       ? { from: view.from + shift, to: view.to + shift } : { from: start, to: visibleEnd(bars.length) });
     lastBars.current = bars;
-  }, [bars, data, earnings, enabled, hasVolume, interval, style]);
+  }, [bars, data, earnings, enabled, extendedHours, hasVolume, interval, range, style]);
 
-  function showRange(next: Range) {
+  function showRange(next: ChartRange) {
     selectedRange.current = next;
-    changeRange(next);
+    onRangeChange(next);
     const start = rangeStart(bars, next);
     if (vwap.current) updateVwap(vwap.current, bars.slice(start));
     if (bars.length) chartRef.current?.timeScale().setVisibleLogicalRange({ from: start, to: visibleEnd(bars.length) });
@@ -396,13 +396,16 @@ export default function PriceChart({ bars, earnings, earningsError, showEarnings
       ? 'fixed inset-0 z-40 flex flex-col bg-[#121a1d] p-3 sm:p-4'
       : undefined}>
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <ChartIntervalControl interval={interval} onChange={onIntervalChange} />
-        <div className="flex gap-1" role="group" aria-label="Date range">
-          {(Object.keys(ranges) as Range[]).map(item => (
+        <ChartIntervalControl interval={interval} range={range} onChange={onIntervalChange} />
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Date range">
+          {chartRanges.map(item => (
             <button key={item} type="button" className={control} aria-pressed={item === range} onClick={() => showRange(item)}>{item}</button>
           ))}
           <button type="button" className={control} onClick={() => showRange(range)}>Reset zoom</button>
         </div>
+        <button type="button" className={control} aria-pressed={extendedHours} onClick={() => onExtendedHoursChange(!extendedHours)}>
+          Extended hours
+        </button>
         <div className="flex gap-1" role="group" aria-label="Chart type">
           {(['Candles', 'Line'] as const).map(item => (
             <button key={item} type="button" className={control} aria-pressed={item === style} onClick={() => setStyle(item)}>{item}</button>
