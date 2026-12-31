@@ -52,17 +52,37 @@ export function sessionBands(
     renderer: () => ({
       draw(target) {
         target.useMediaCoordinateSpace(({ context, mediaSize }) => {
-          for (let i = 0; i < bars.length; i++) {
+          const xAt = (index: number) => {
+            if (index < 0 || index >= bars.length) return null;
+            return scale.timeToCoordinate(chartTime(bars[index].date));
+          };
+          const halfBar = (index: number) => {
+            const x = xAt(index);
+            if (x === null) return 3;
+            const next = xAt(index + 1);
+            const prev = xAt(index - 1);
+            if (next !== null) return Math.max(1, (next - x) / 2);
+            if (prev !== null) return Math.max(1, (x - prev) / 2);
+            return 3;
+          };
+          let i = 0;
+          while (i < bars.length) {
             const kind = sessionKind(bars[i].date);
-            if (kind !== 'pre' && kind !== 'after') continue;
-            const time = chartTime(bars[i].date);
-            const x = scale.timeToCoordinate(time);
-            if (x === null) continue;
-            const next = bars[i + 1] ? scale.timeToCoordinate(chartTime(bars[i + 1].date)) : null;
-            const prev = bars[i - 1] ? scale.timeToCoordinate(chartTime(bars[i - 1].date)) : null;
-            const half = next !== null ? Math.max(1, (next - x) / 2) : prev !== null ? Math.max(1, (x - prev) / 2) : 3;
-            context.fillStyle = kind === 'pre' ? '#35527aaa' : '#6a4a32aa';
-            context.fillRect(x - half, 0, half * 2, mediaSize.height);
+            if (kind !== 'pre' && kind !== 'after') {
+              i++;
+              continue;
+            }
+            let end = i + 1;
+            while (end < bars.length && sessionKind(bars[end].date) === kind) end++;
+            const first = xAt(i);
+            const last = xAt(end - 1);
+            if (first !== null && last !== null) {
+              const left = Math.round(first - halfBar(i));
+              const right = Math.round(last + halfBar(end - 1));
+              context.fillStyle = kind === 'pre' ? '#35527aaa' : '#6a4a32aa';
+              context.fillRect(left, 0, Math.max(1, right - left), mediaSize.height);
+            }
+            i = end;
           }
         });
       },
