@@ -52,9 +52,10 @@ test('production serves the UI, OpenAPI, sample chart, and JSON 404', async () =
 
     const vix = await fetch(origin + '/api/v1/vix?mode=sample');
     assert.equal(vix.status, 200);
-    const payload = await vix.json() as { source: string; session: string; asOf: string; history: unknown[] };
+    const payload = await vix.json() as { source: string; session: string; asOf: string; history: unknown[]; interval: string };
     assert.equal(payload.source, 'Sample data');
     assert.equal(payload.session, 'end of day');
+    assert.equal(payload.interval, '1day');
     assert.ok(payload.asOf);
     assert.ok(payload.history.length > 1);
 

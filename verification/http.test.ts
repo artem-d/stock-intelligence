@@ -143,6 +143,30 @@ test('unknown API routes return JSON 404 and sample prices keep their labels', a
       assert.equal(vix.json().session, 'end of day');
       assert.ok(vix.json().asOf);
       assert.ok(vix.json().history.length > 1);
+      assert.equal(vix.json().interval, '1day');
+      assert.ok(vix.json().historyStart);
+      assert.equal(vix.json().history.length, 90);
+
+      const ranged = await app.inject({
+        method: 'GET', url: '/api/v1/vix?mode=sample&range=1M&interval=1d', headers: { host },
+      });
+      assert.equal(ranged.statusCode, 200);
+      assert.equal(ranged.json().range, '1M');
+      assert.ok(ranged.json().history.length > 1);
+      assert.ok(ranged.json().history[0].date > ranged.json().historyStart);
+      assert.equal(ranged.json().history.at(-1).date, ranged.json().asOf);
+
+      const full = await app.inject({
+        method: 'GET', url: '/api/v1/vix?mode=sample&range=MAX', headers: { host },
+      });
+      assert.equal(full.statusCode, 200);
+      assert.ok(full.json().history.length > ranged.json().history.length);
+      assert.equal(full.json().history[0].date, full.json().historyStart);
+
+      const invalidInterval = await app.inject({
+        method: 'GET', url: '/api/v1/vix?mode=sample&interval=1min', headers: { host },
+      });
+      assert.equal(invalidInterval.statusCode, 400);
 
       const invalidVix = await app.inject({
         method: 'GET', url: '/api/v1/vix?mode=invalid', headers: { host },
